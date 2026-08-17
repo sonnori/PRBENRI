@@ -1,14 +1,8 @@
 import React, { useState } from "react";
 
-import boltUxpLogo from "./assets/bolt-uxp.png";
-import viteLogo from "./assets/vite.png";
-import tsLogo from "./assets/typescript.png";
-import sassLogo from "./assets/sass.png";
-import reactLogo from "./assets/react.png";
-
-import { uxp, indesign, photoshop, premierepro, illustrator } from "./globals";
-import { api } from "./api/api";
+import { uxp } from "./globals";
 import { actions } from "./actions";
+import type { ActionResult } from "./actions";
 
 const id = uxp.entrypoints._pluginInfo.id;
 
@@ -23,140 +17,57 @@ declare global {
   }
 }
 
-export const App = () => {
-  const [count, setCount] = useState(0);
-  const increment = () => setCount((prev) => prev + 1);
-
-  const hostName = (uxp.host.name as string).toLowerCase();
-
-  //* Call Functions Conditionally by App
-  if (hostName === "premierepro") {
-    console.log("Hello from Premiere Pro", premierepro);
+/** เรียง action ตามกลุ่ม โดยคงลำดับที่ประกาศไว้ใน actions array */
+function groupActions() {
+  const groups = new Map<string, typeof actions>();
+  for (const action of actions) {
+    const list = groups.get(action.group) ?? [];
+    list.push(action);
+    groups.set(action.group, list);
   }
-  
-  //* Or call the unified API object directly and the correct app function will be used
-  const simpleAlert = () => {
-    api.notify("Hello World");
-  };
+  return [...groups.entries()];
+}
 
-  //* Real Premiere API call — proves the host bridge works, not just the UI
-  const [projectName, setProjectName] = useState<string>("");
-  const [lastResult, setLastResult] = useState<string>("");
-  const showProjectInfo = async () => {
+export const App = () => {
+  const [running, setRunning] = useState<string | null>(null);
+  const [result, setResult] = useState<ActionResult | null>(null);
+
+  const runAction = async (action: (typeof actions)[number]) => {
+    setRunning(action.id);
+    setResult(null);
     try {
-      const info = await api.getProjectInfo();
-      setProjectName(info.name);
-      console.log("project info:", info);
+      setResult(await action.run());
     } catch (e) {
-      setProjectName(`error: ${e}`);
       console.error(e);
+      setResult({ ok: false, message: String(e) });
+    } finally {
+      setRunning(null);
     }
   };
 
   return (
-    <>
-        <main>
-          <div>
-            <img className="logo-lg" src={boltUxpLogo} alt="" />
-          </div>
-          <div className="stack-icons">
-            <img src={viteLogo} className="logo" alt="" />
-            <span> + </span>
-            <img src={reactLogo} className="logo" alt="" />
-            <span> + </span>
-            <img src={tsLogo} className="logo" alt="" />
-            <span> + </span>
-            <img src={sassLogo} className="logo" alt="" />
-          </div>
-          <div className="button-group">
-            <button onClick={increment}>count is {count}</button>
-            <button onClick={simpleAlert}>Alert</button>
-            <button onClick={showProjectInfo}>Project Info</button>
-          </div>
-          {projectName && <p>📁 {projectName}</p>}
+    <main>
+      {groupActions().map(([group, items]) => (
+        <section key={group}>
+          <h2>{group}</h2>
+          {items.map((action) => (
+            <button
+              key={action.id}
+              className="action"
+              disabled={running !== null}
+              onClick={() => runAction(action)}
+            >
+              {running === action.id ? "กำลังทำงาน…" : action.name}
+            </button>
+          ))}
+        </section>
+      ))}
 
-          {/* ปุ่ม generate จาก actions array — เพิ่ม action ใหม่แล้วปุ่มขึ้นเอง */}
-          <div className="button-group">
-            {actions.map((action) => (
-              <button
-                key={action.id}
-                onClick={async () => {
-                  try {
-                    const result = await action.run();
-                    setLastResult(result.message);
-                  } catch (e) {
-                    console.error(e);
-                    setLastResult(`❌ ${e}`);
-                  }
-                }}
-              >
-                {action.name}
-              </button>
-            ))}
-          </div>
-          {lastResult && <pre style={{ whiteSpace: "pre-wrap" }}>{lastResult}</pre>}
-          <div className="stack-colors">
-            <div
-              style={{ backgroundColor: "var(--uxp-host-background-color)" }}
-            ></div>
-            <div
-              style={{ backgroundColor: "var(--uxp-host-text-color)" }}
-            ></div>
-            <div
-              style={{ backgroundColor: "var(--uxp-host-border-color)" }}
-            ></div>
-            <div
-              style={{ backgroundColor: "var(--uxp-host-link-text-color)" }}
-            ></div>
-            <div
-              style={{
-                backgroundColor:
-                  "var(--uxp-host-widget-hover-background-color)",
-              }}
-            ></div>
-            <div
-              style={{
-                backgroundColor: "var(--uxp-host-widget-hover-text-color)",
-              }}
-            ></div>
-            <div
-              style={{
-                backgroundColor: "var(--uxp-host-widget-hover-border-color)",
-              }}
-            ></div>
-            <div
-              style={{
-                backgroundColor: "var(--uxp-host-text-color-secondary)",
-              }}
-            ></div>
-            <div
-              style={{
-                backgroundColor: "var(--uxp-host-link-hover-text-color)",
-              }}
-            ></div>
-            <div
-              style={{ backgroundColor: "var(--uxp-host-label-text-color)" }}
-            ></div>
-          </div>
-          <div>
-            <p>
-              Edit <span className="code">main.tsx</span> and save to test HMR
-              updates.
-            </p>
-          </div>
-          <div className="button-group">
-            <a href="https://github.com/hyperbrew/bolt-uxp/">Bolt UXP Docs</a>
-            <a href="https://svelte.dev">Svelte Docs</a>
-            <a href="https://vitejs.dev/">Vite Docs</a>
-          </div>
-        </main>
-
-      {/* Example of a secondary panel entrypoint
-      <uxp-panel panelid={`${id}.settings`}>
-        <h1>Settings Panel</h1>
-        <p>count is: {count}</p>
-      </uxp-panel>
-      */}
-    </>
+      {result && (
+        <div className={result.ok ? "result ok" : "result error"}>
+          {result.message}
+        </div>
+      )}
+    </main>
   );
 };
