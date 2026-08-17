@@ -36,3 +36,5 @@ scripts/mac-sign.sh
 public/webview-ui/*
 
 .demos
+# TypeScript incremental build cache
+*.tsbuildinfo
