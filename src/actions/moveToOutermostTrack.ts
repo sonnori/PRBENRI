@@ -1,5 +1,6 @@
 import { premierepro } from "../globals";
 import type { PluginAction, ActionResult } from "./types";
+import { copyEffects, type CopyReport } from "./lib/copyEffects";
 
 type AnyItem = any;
 
@@ -220,16 +221,35 @@ export const moveToOutermostTrack: PluginAction = {
       };
     }
 
+    // ลอกเอฟเฟกต์จากตัวเดิมไปตัวที่ clone ก่อนลบ
+    //
+    // createCloneTrackItemAction สร้างคลิปใหม่จาก project item ไม่ได้ลอก
+    // สถานะบน timeline มาด้วย เอฟเฟกต์ที่ใส่ไว้จึงหายถ้าไม่ทำขั้นนี้
+    const totals: CopyReport = { effectsAdded: 0, paramsCopied: 0, failures: [] };
+    const merge = (r: CopyReport) => {
+      totals.effectsAdded += r.effectsAdded;
+      totals.paramsCopied += r.paramsCopied;
+      totals.failures.push(...r.failures);
+    };
+
     // ลบของเดิม — หยิบใหม่จากตำแหน่งต้นทางที่จดไว้
     const originals: AnyItem[] = [];
     for (const u of units) {
       if (u.video && u.video.trackIndex !== videoTarget) {
         const found = await findAt(u.video.trackIndex, u.video.start, true);
-        if (found) originals.push(found);
+        if (found) {
+          const clone = await findAt(videoTarget, u.video.start, true);
+          if (clone) merge(await copyEffects(project, found, clone, true));
+          originals.push(found);
+        }
       }
       if (u.audio && u.audio.trackIndex !== audioTarget) {
         const found = await findAt(u.audio.trackIndex, u.audio.start, false);
-        if (found) originals.push(found);
+        if (found) {
+          const clone = await findAt(audioTarget, u.audio.start, false);
+          if (clone) merge(await copyEffects(project, found, clone, false));
+          originals.push(found);
+        }
       }
     }
 
@@ -294,6 +314,11 @@ export const moveToOutermostTrack: PluginAction = {
       parts.push(`เสียง → A${audioTarget + 1}${audioTarget >= aCount ? " (แทร็กใหม่)" : ""}`);
     }
     if (pairs > 0) parts.push(`(${pairs} ก้อนเป็นคลิปภาพ+เสียงผูกกัน)`);
+    if (totals.effectsAdded > 0) parts.push(`ลอกเอฟเฟกต์ ${totals.effectsAdded} ตัว`);
+    if (totals.failures.length > 0) {
+      parts.push(`⚠️ ลอกค่าไม่ได้ ${totals.failures.length} ตัว (ดู console)`);
+      console.log("ลอกไม่สำเร็จ:", totals.failures);
+    }
 
     return { ok: true, message: `ย้าย ${units.length} ก้อน\n` + parts.join("\n") };
   },
