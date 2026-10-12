@@ -132,13 +132,20 @@ export const addAdjustmentLayer: PluginAction = {
       return { ok: false, message: "ยังไม่ได้เลือกคลิปวิดีโอใน timeline" };
     }
 
+    // API สร้าง adjustment layer เองไม่ได้ และอ่านขนาดของ project item ก็ไม่ได้
+    // (getMedia() คืนแค่ start/duration) ทำได้แค่บอกผู้ใช้ว่าต้องสร้างขนาดไหน
+    const frame = await sequence.getFrameSize();
+    const res = `${Math.round(frame.width)}x${Math.round(frame.height)}`;
+
     const adjItem = await findAdjustmentLayerItem(await project.getRootItem());
     if (!adjItem) {
       return {
         ok: false,
         message:
-          "ไม่เจอ Adjustment Layer ในโปรเจกต์\n" +
-          "สร้างก่อนหนึ่งครั้งที่ File → New → Adjustment Layer แล้วกดใหม่",
+          `ไม่เจอ Adjustment Layer ในโปรเจกต์\n\n` +
+          `sequence นี้คือ ${res}\n` +
+          `สร้างที่ File → New → Adjustment Layer ขณะเปิด sequence นี้อยู่ ` +
+          `Premiere จะตั้งขนาดให้ตรงเองอัตโนมัติ แล้วกดปุ่มนี้ใหม่`,
       };
     }
 
@@ -244,6 +251,7 @@ export const addAdjustmentLayer: PluginAction = {
       ok: true,
       message:
         `วาง Adjustment Layer ${groups.length} อัน จาก ${selected.length} คลิปที่เลือก\n` +
+        `ใช้ "${adjItem.name}" · sequence ${res}\n` +
         report.join("\n") +
         `\nใส่ Transform แล้ว`,
     };
