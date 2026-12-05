@@ -1,4 +1,5 @@
 import { premierepro } from "../globals";
+import { SlidersIcon } from "./icons";
 import type { PluginAction, ActionResult } from "./types";
 
 /**
@@ -10,7 +11,9 @@ import type { PluginAction, ActionResult } from "./types";
  */
 export const listVideoEffects: PluginAction = {
   id: "dev.listVideoEffects",
-  name: "🔍 List Video Effects",
+  name: "List Video Effects",
+  shortLabel: "Effects",
+  icon: SlidersIcon,
   group: "Dev",
   run: async (): Promise<ActionResult> => {
     const factory = premierepro.VideoFilterFactory;

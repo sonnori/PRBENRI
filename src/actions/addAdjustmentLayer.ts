@@ -1,4 +1,5 @@
 import { premierepro } from "../globals";
+import { AdjustmentLayerIcon } from "./icons";
 import type { PluginAction, ActionResult } from "./types";
 
 /** matchName ที่ได้จากการ dump ด้วยปุ่ม List Video Effects บนเครื่องนี้ */
@@ -118,7 +119,9 @@ async function isTrackBusy(
 
 export const addAdjustmentLayer: PluginAction = {
   id: "timeline.addAdjustmentLayer",
-  name: "➕ Add Adjustment Layer",
+  name: "Add Adjustment Layer",
+  shortLabel: "Adjustment",
+  icon: AdjustmentLayerIcon,
   group: "Timeline",
   run: async (): Promise<ActionResult> => {
     const project = await premierepro.Project.getActiveProject();

@@ -11,8 +11,8 @@ uxp-panel {
   -webkit-text-size-adjust: 100%;
 
   /* สีทั้งหมดมาจาก host แผงจะได้เข้าธีมของ Premiere ทั้งสว่างและมืด */
-  background-color: var(--uxp-host-background-color);
-  color: var(--uxp-host-text-color);
+  background-color: var(--uxp-host-background-color, #323232);
+  color: var(--uxp-host-text-color, #d8d8d8);
 }
 
 body {

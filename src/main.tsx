@@ -1,10 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
-import { uxp } from "./globals";
 import { actions } from "./actions";
 import type { ActionResult } from "./actions";
-
-const id = uxp.entrypoints._pluginInfo.id;
+import { currentTheme, paletteFor } from "./theme";
 
 declare global {
   namespace JSX {
@@ -31,6 +29,17 @@ function groupActions() {
 export const App = () => {
   const [running, setRunning] = useState<string | null>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
+  const [theme, setTheme] = useState<string>(currentTheme);
+
+  // ตามธีมของ Premiere เวลาผู้ใช้สลับระหว่างสว่าง/มืด
+  useEffect(() => {
+    const onThemeChange = () => setTheme(currentTheme());
+    const t = (document as any).theme;
+    t?.addEventListener?.("updated", onThemeChange);
+    return () => t?.removeEventListener?.("updated", onThemeChange);
+  }, []);
+
+  const palette = paletteFor(theme);
 
   const runAction = async (action: (typeof actions)[number]) => {
     setRunning(action.id);
@@ -46,25 +55,50 @@ export const App = () => {
   };
 
   return (
-    <main>
+    <main style={{ backgroundColor: palette.background }}>
       {groupActions().map(([group, items]) => (
         <section key={group}>
-          <h2>{group}</h2>
-          {items.map((action) => (
-            <button
-              key={action.id}
-              className="action"
-              disabled={running !== null}
-              onClick={() => runAction(action)}
-            >
-              {running === action.id ? "กำลังทำงาน…" : action.name}
-            </button>
-          ))}
+          {/* text-transform ไม่อยู่ใน CSS ที่ UXP รองรับ ต้องทำตัวใหญ่ใน JS */}
+          <h2 style={{ color: palette.subtle }}>{group.toUpperCase()}</h2>
+
+          <div className="grid">
+            {items.map((action) => {
+              const Icon = action.icon;
+              const busy = running !== null;
+              return (
+                <div className="cell" key={action.id}>
+                  {/* ห้ามใช้ <button> — ใน UXP มันเป็น widget ของระบบที่รับแค่
+                      ข้อความ แล้วทิ้ง element ลูกที่เหลือ ทำให้ icon หายทั้งก้อน */}
+                  <div
+                    className={busy ? "action is-disabled" : "action"}
+                    title={action.name}
+                    style={{
+                      backgroundColor: palette.surface,
+                      borderColor: palette.border,
+                    }}
+                    onClick={() => {
+                      if (!busy) runAction(action);
+                    }}
+                  >
+                    <span className="icon">
+                      <Icon color={palette.ink} />
+                    </span>
+                    <span className="label" style={{ color: palette.ink }}>
+                      {running === action.id ? "…" : action.shortLabel}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </section>
       ))}
 
       {result && (
-        <div className={result.ok ? "result ok" : "result error"}>
+        <div
+          className={result.ok ? "result ok" : "result error"}
+          style={{ backgroundColor: palette.surface, color: palette.ink }}
+        >
           {result.message}
         </div>
       )}

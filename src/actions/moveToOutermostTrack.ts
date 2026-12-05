@@ -1,4 +1,5 @@
 import { premierepro } from "../globals";
+import { OutermostIcon } from "./icons";
 import type { PluginAction, ActionResult } from "./types";
 import { copyEffects, type CopyReport } from "./lib/copyEffects";
 
@@ -95,7 +96,9 @@ async function trackIsFree(track: AnyItem, moving: Picked[]): Promise<boolean> {
 
 export const moveToOutermostTrack: PluginAction = {
   id: "timeline.moveToOutermostTrack",
-  name: "⤒ Move to Top/Bottom Most",
+  name: "Move to Top/Bottom Most",
+  shortLabel: "Outermost",
+  icon: OutermostIcon,
   group: "Timeline",
   run: async (): Promise<ActionResult> => {
     const project = await premierepro.Project.getActiveProject();
