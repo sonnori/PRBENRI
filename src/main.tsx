@@ -3,6 +3,12 @@ import React, { useEffect, useState } from "react";
 import { actions } from "./actions";
 import type { ActionResult } from "./actions";
 import { currentTheme, paletteFor } from "./theme";
+import {
+  checkForUpdate,
+  openInBrowser,
+  currentVersion,
+  type UpdateInfo,
+} from "./updateCheck";
 
 declare global {
   namespace JSX {
@@ -30,6 +36,12 @@ export const App = () => {
   const [running, setRunning] = useState<string | null>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [theme, setTheme] = useState<string>(currentTheme);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+
+  // ถาม GitHub ครั้งเดียวตอนเปิดแผง ล้มเหลวก็เงียบไป ไม่ขวางการใช้งาน
+  useEffect(() => {
+    checkForUpdate().then(setUpdate);
+  }, []);
 
   // ตามธีมของ Premiere เวลาผู้ใช้สลับระหว่างสว่าง/มืด
   useEffect(() => {
@@ -56,6 +68,22 @@ export const App = () => {
 
   return (
     <main style={{ backgroundColor: palette.background }}>
+      {update && (
+        <div
+          className="update"
+          style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+          onClick={() => openInBrowser(update.downloadUrl ?? update.pageUrl)}
+          title={update.pageUrl}
+        >
+          <span style={{ color: palette.ink }}>
+            มีเวอร์ชันใหม่ {update.latest}
+          </span>
+          <span style={{ color: palette.subtle }}>
+            ของคุณคือ {update.current} · กดเพื่อดาวน์โหลด
+          </span>
+        </div>
+      )}
+
       {groupActions().map(([group, items]) => (
         <section key={group}>
           {/* text-transform ไม่อยู่ใน CSS ที่ UXP รองรับ ต้องทำตัวใหญ่ใน JS */}
@@ -93,6 +121,10 @@ export const App = () => {
           </div>
         </section>
       ))}
+
+      <div className="version" style={{ color: palette.subtle }}>
+        PRBENRI v{currentVersion}
+      </div>
 
       {result && (
         <div
