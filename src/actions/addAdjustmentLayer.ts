@@ -18,23 +18,32 @@ type Group = {
 };
 
 /**
- * เดินหา ProjectItem ที่เป็น adjustment layer จากชื่อ
+ * จำชื่อ adjustment layer ที่เห็นตอนบอกผู้ใช้ให้ไปสร้าง
  *
- * ต้องใช้ชื่อเพราะ API ไม่มี flag บอกที่ระดับ bin —
- * isAdjustmentLayer() มีเฉพาะบน trackItem ที่อยู่ใน timeline แล้วเท่านั้น
+ * ใช้เทียบว่าอันไหน "เพิ่งโผล่มาใหม่" ในการกดครั้งถัดไป จะได้รู้แน่ว่า
+ * อันนั้นถูกสร้างตอน sequence ปัจจุบันเปิดอยู่ (Premiere ตั้งขนาดให้ตรงเอง)
+ * ถ้าเดาจากชื่ออย่างเดียวอาจไปหยิบของเก่าจาก sequence คนละขนาดมาใช้
  */
-async function findAdjustmentLayerItem(folder: AnyItem): Promise<AnyItem | null> {
-  const items = await folder.getItems();
-  for (const item of items) {
-    if (/adjustment/i.test(item.name)) return item;
+let seenBeforePrompt: Set<string> | null = null;
+
+/** ไล่เก็บ ProjectItem ทุกตัวในโปรเจกต์แบบ recursive */
+async function allItems(folder: AnyItem, out: AnyItem[] = []): Promise<AnyItem[]> {
+  for (const item of await folder.getItems()) {
     // FolderItem มี getItems() ส่วน ClipProjectItem ไม่มี — ใช้เป็นตัวแยกประเภท
-    if (typeof item.getItems === "function") {
-      const found = await findAdjustmentLayerItem(item);
-      if (found) return found;
-    }
+    if (typeof item.getItems === "function") await allItems(item, out);
+    else out.push(item);
   }
-  return null;
+  return out;
 }
+
+/** ชื่อที่เราตั้งเองเมื่อรู้ขนาดแล้ว */
+const sizedName = (res: string) => `Adjustment Layer ${res}`;
+
+/** ชื่อเริ่มต้นที่ Premiere ตั้งให้ เช่น "Adjustment Layer" หรือ "Adjustment Layer 2" */
+const hasDefaultName = (name: string) => /^adjustment layer(\s+\d+)?$/i.test(name);
+
+/** ชื่อที่เราเคยตั้งไว้แล้ว ไม่ว่าขนาดไหน */
+const hasSizedName = (name: string) => /^adjustment layer \d+x\d+$/i.test(name);
 
 /** คลิปที่ถูก select อยู่ พร้อมเลข track ที่มันอยู่ */
 async function getSelectedVideoClips(sequence: AnyItem) {
@@ -136,19 +145,49 @@ export const addAdjustmentLayer: PluginAction = {
     }
 
     // API สร้าง adjustment layer เองไม่ได้ และอ่านขนาดของ project item ก็ไม่ได้
-    // (getMedia() คืนแค่ start/duration) ทำได้แค่บอกผู้ใช้ว่าต้องสร้างขนาดไหน
+    // เลยผูกขนาดไว้กับ "ชื่อ" แทน: ตัวที่เราใช้จะถูกตั้งชื่อเป็น
+    // "Adjustment Layer 3840x2160" ทำให้เลือกตัวที่ตรงกับ sequence ได้
     const frame = await sequence.getFrameSize();
     const res = `${Math.round(frame.width)}x${Math.round(frame.height)}`;
+    const wanted = sizedName(res);
 
-    const adjItem = await findAdjustmentLayerItem(await project.getRootItem());
+    const items = await allItems(await project.getRootItem());
+    let adjItem = items.find((i) => i.name === wanted) ?? null;
+    let renamedFrom: string | null = null;
+
     if (!adjItem) {
+      // ยังไม่มีของขนาดนี้ — รับเอาตัวที่ผู้ใช้เพิ่งสร้างหลังจากเราบอกไป
+      // เพราะ Premiere ตั้งขนาดตาม sequence ที่เปิดอยู่ตอนสร้างให้เอง
+      const fresh = items.find(
+        (i) => hasDefaultName(i.name) && !(seenBeforePrompt?.has(i.getId()) ?? false)
+      );
+
+      if (fresh && seenBeforePrompt) {
+        project.lockedAccess(() => {
+          project.executeTransaction((compound: AnyItem) => {
+            compound.addAction(fresh.createSetNameAction(wanted));
+          }, "Name adjustment layer by resolution");
+        });
+        renamedFrom = fresh.name;
+        adjItem = fresh;
+        seenBeforePrompt = null;
+      }
+    }
+
+    if (!adjItem) {
+      // จดไว้ว่าตอนนี้มีอะไรอยู่บ้าง เพื่อให้กดครั้งหน้ารู้ว่าอันไหนเพิ่งสร้าง
+      seenBeforePrompt = new Set(
+        items.filter((i) => hasDefaultName(i.name) || hasSizedName(i.name)).map((i) => i.getId())
+      );
+      const others = items.filter((i) => hasSizedName(i.name)).map((i) => i.name);
       return {
         ok: false,
         message:
-          `ไม่เจอ Adjustment Layer ในโปรเจกต์\n\n` +
-          `sequence นี้คือ ${res}\n` +
-          `สร้างที่ File → New → Adjustment Layer ขณะเปิด sequence นี้อยู่ ` +
-          `Premiere จะตั้งขนาดให้ตรงเองอัตโนมัติ แล้วกดปุ่มนี้ใหม่`,
+          `ยังไม่มี "${wanted}" ในโปรเจกต์\n\n` +
+          `สร้างที่ File → New → Adjustment Layer ตอนนี้เลย ` +
+          `(Premiere จะตั้งขนาดตาม sequence นี้ให้เอง) แล้วกดปุ่มนี้อีกครั้ง — ` +
+          `ผมจะตั้งชื่อให้เอง ครั้งต่อไปไม่ต้องทำอะไรอีก` +
+          (others.length ? `\n\nที่มีอยู่แล้ว: ${others.join(", ")}` : ""),
       };
     }
 
@@ -254,7 +293,8 @@ export const addAdjustmentLayer: PluginAction = {
       ok: true,
       message:
         `วาง Adjustment Layer ${groups.length} อัน จาก ${selected.length} คลิปที่เลือก\n` +
-        `ใช้ "${adjItem.name}" · sequence ${res}\n` +
+        (renamedFrom ? `ตั้งชื่อ "${renamedFrom}" → "${wanted}" ให้แล้ว\n` : "") +
+        `ใช้ "${wanted}" · sequence ${res}\n` +
         report.join("\n") +
         `\nใส่ Transform แล้ว`,
     };
