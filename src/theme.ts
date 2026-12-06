@@ -16,7 +16,7 @@ export type Palette = {
 };
 
 const DARK: Palette = {
-  ink: "#d8d8d8",
+  ink: "#ffffff",
   surface: "#3c3c3c",
   border: "#565656",
   subtle: "#9a9a9a",
@@ -24,7 +24,7 @@ const DARK: Palette = {
 };
 
 const LIGHT: Palette = {
-  ink: "#2d2d2d",
+  ink: "#1a1a1a",
   surface: "#cfcfcf",
   border: "#a8a8a8",
   subtle: "#5e5e5e",
