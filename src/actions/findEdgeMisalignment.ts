@@ -1,6 +1,7 @@
 import { premierepro } from "../globals";
 import { EdgeCheckIcon } from "./icons";
 import type { PluginAction, ActionResult, Finding } from "./types";
+import { loadIgnored, addIgnored } from "./lib/ignoreList";
 
 type AnyItem = any;
 
@@ -8,7 +9,7 @@ type AnyItem = any;
  * ขอบที่ห่างจากพวกไม่เกินนี้ ถือว่า "ตั้งใจให้ตรงกันแต่พลาด"
  * ห่างกว่านี้ถือว่าตั้งใจวางคนละที่ ไม่รายงาน
  */
-const TOLERANCE_FRAMES = 5;
+const TOLERANCE_FRAMES = 2;
 
 /** กันลิสต์ยาวจนแผงใช้ไม่ได้ ถ้าเกินนี้จะบอกว่ามีอีกเท่าไร */
 const MAX_FINDINGS = 50;
@@ -219,7 +220,10 @@ export const findEdgeMisalignment: PluginAction = {
     }
 
     const clusters = clusterEdges(edges, TOLERANCE_FRAMES * tpf);
+    const ignored = await loadIgnored();
+    const sequenceKey = sequence.guid?.toString?.() ?? sequence.name ?? "sequence";
     const findings: Finding[] = [];
+    let silenced = 0;
 
     for (const cluster of clusters) {
       // ขอบในกลุ่มตรงกันหมด = จุดตัดนี้สะอาด
@@ -237,6 +241,20 @@ export const findEdgeMisalignment: PluginAction = {
         return `V${edge.trackIndex + 1} · ${side} "${edge.clipName}" · ${dir} เฟรม`;
       });
 
+      // ไม่เอาเวลาสัมบูรณ์มาเป็นกุญแจ จุดที่ปิดไว้จะได้ไม่กลับมาเตือนใหม่
+      // ทุกครั้งที่ ripple ด้านหน้าแล้วทั้ง timeline เลื่อน
+      const key = [
+        sequenceKey,
+        ...outliers
+          .map((e, i) => `V${e.trackIndex + 1}:${e.kind}:${e.clipName}:${deltas[i]}`)
+          .sort(),
+      ].join("|");
+
+      if (ignored.has(key)) {
+        silenced++;
+        continue;
+      }
+
       findings.push({
         label: `${timecode(base, tpf, fps)} · เหลื่อม ${worst} เฟรม`,
         detail: [...lines, `ขอบที่ตรงกัน ${cluster.length - outliers.length} อัน`].join("\n"),
@@ -244,18 +262,22 @@ export const findEdgeMisalignment: PluginAction = {
           base,
           outliers.map((e) => ({ trackIndex: e.trackIndex, clipStart: e.clipStart }))
         ),
+        ignore: () => addIgnored(key),
       });
     }
 
     const total = findings.length;
     const shown = findings.slice(0, MAX_FINDINGS);
 
+    const silencedNote = silenced > 0 ? `\nปิดเตือนไว้ ${silenced} จุด` : "";
+
     if (total === 0) {
       return {
         ok: true,
         message:
           `สแกน ${trackCount} แทร็กวิดีโอ · ${edges.length} ขอบ\n` +
-          `ขอบตรงกันหมด ไม่พบจุดเหลื่อมในเกณฑ์ ≤ ${TOLERANCE_FRAMES} เฟรม`,
+          `ขอบตรงกันหมด ไม่พบจุดเหลื่อมในเกณฑ์ ≤ ${TOLERANCE_FRAMES} เฟรม` +
+          silencedNote,
       };
     }
 
@@ -265,7 +287,8 @@ export const findEdgeMisalignment: PluginAction = {
         `สแกน ${trackCount} แทร็กวิดีโอ · ${edges.length} ขอบ\n` +
         `เจอ ${total} จุดที่ขอบเหลื่อมกัน (เกณฑ์ ≤ ${TOLERANCE_FRAMES} เฟรม)` +
         (total > shown.length ? `\nแสดง ${shown.length} จุดแรก` : "") +
-        `\nกดรายการเพื่อไปยังจุดนั้นและเลือกคลิปที่หลุดให้`,
+        silencedNote +
+        `\nกดรายการเพื่อไปยังจุดนั้น · กด ✕ เพื่อปิดเตือนจุดที่ตั้งใจ`,
       findings: shown,
     };
   },

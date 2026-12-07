@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 
 import { actions } from "./actions";
 import type { ActionResult } from "./actions";
+import { CloseIcon } from "./actions/icons";
 import { currentTheme, paletteFor } from "./theme";
 import {
   checkForUpdate,
@@ -39,6 +40,8 @@ export const App = () => {
   // จำว่าไล่ดูถึงจุดไหนแล้ว ลิสต์ยาวๆ จะได้ไม่หลงว่าดูอันไหนไปแล้ว
   const [visited, setVisited] = useState<number[]>([]);
   const [current, setCurrent] = useState<number | null>(null);
+  // จุดที่เพิ่งกดปิดเตือน เอาออกจากลิสต์ทันทีโดยไม่ต้องสแกนใหม่
+  const [dismissed, setDismissed] = useState<number[]>([]);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
 
   // ถาม GitHub ครั้งเดียวตอนเปิดแผง ล้มเหลวก็เงียบไป ไม่ขวางการใช้งาน
@@ -61,6 +64,7 @@ export const App = () => {
     setResult(null);
     setVisited([]);
     setCurrent(null);
+    setDismissed([]);
     try {
       setResult(await action.run());
     } catch (e) {
@@ -143,6 +147,7 @@ export const App = () => {
       {result?.findings && (
         <div className="findings">
           {result.findings.map((finding, i) => {
+            if (dismissed.indexOf(i) >= 0) return null;
             const seen = visited.indexOf(i) >= 0;
             const classes = ["finding"];
             if (seen) classes.push("is-seen");
@@ -155,19 +160,38 @@ export const App = () => {
                   backgroundColor: palette.surface,
                   borderColor: current === i ? palette.ink : palette.border,
                 }}
-                onClick={() => {
-                  setCurrent(i);
-                  setVisited((prev) => (prev.indexOf(i) >= 0 ? prev : [...prev, i]));
-                  // ล้มเหลวก็ไม่ควรทำให้แผงพัง แค่บอกไว้ใน console
-                  finding.reveal().catch((e) => console.error(e));
-                }}
               >
-                <span className="finding-label" style={{ color: palette.ink }}>
-                  {finding.label}
-                </span>
-                <span className="finding-detail" style={{ color: palette.subtle }}>
-                  {finding.detail}
-                </span>
+                {/* ปุ่มปิดเตือนเป็นพี่น้องกับตัวเนื้อหา ไม่ได้ซ้อนอยู่ข้างใน
+                    จะได้ไม่ต้องพึ่ง stopPropagation ซึ่งยังไม่ได้พิสูจน์บน UXP */}
+                <div
+                  className="finding-body"
+                  onClick={() => {
+                    setCurrent(i);
+                    setVisited((prev) => (prev.indexOf(i) >= 0 ? prev : [...prev, i]));
+                    // ล้มเหลวก็ไม่ควรทำให้แผงพัง แค่บอกไว้ใน console
+                    finding.reveal().catch((e) => console.error(e));
+                  }}
+                >
+                  <span className="finding-label" style={{ color: palette.ink }}>
+                    {finding.label}
+                  </span>
+                  <span className="finding-detail" style={{ color: palette.subtle }}>
+                    {finding.detail}
+                  </span>
+                </div>
+
+                {finding.ignore && (
+                  <div
+                    className="finding-ignore"
+                    title="ตั้งใจให้เป็นแบบนี้ ไม่ต้องเตือนอีก"
+                    onClick={() => {
+                      setDismissed((prev) => [...prev, i]);
+                      finding.ignore!().catch((e) => console.error(e));
+                    }}
+                  >
+                    <CloseIcon color={palette.subtle} />
+                  </div>
+                )}
               </div>
             );
           })}

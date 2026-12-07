@@ -19,6 +19,8 @@ export type Finding = {
   /** รายละเอียดใต้ label หลายบรรทัดได้ */
   detail: string;
   reveal: () => Promise<void>;
+  /** ถ้ามี แผงจะแสดงปุ่มปิดเตือนให้ สำหรับจุดที่ตั้งใจทำแบบนั้น */
+  ignore?: () => Promise<void>;
 };
 
 export type ActionResult = {

@@ -16,12 +16,18 @@ import React from "react";
  */
 export type IconProps = { color: string };
 
-const svg = (body: string, color: string) =>
-  `<svg width="22" height="22" viewBox="0 0 24 24" fill="${color}">${body}</svg>`;
+const svg = (body: string, color: string, size: number) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${color}">${body}</svg>`;
 
-const RawIcon = ({ body, color }: { body: string; color: string }) => (
-  <span dangerouslySetInnerHTML={{ __html: svg(body, color) }} />
-);
+const RawIcon = ({
+  body,
+  color,
+  size = 22,
+}: {
+  body: string;
+  color: string;
+  size?: number;
+}) => <span dangerouslySetInnerHTML={{ __html: svg(body, color, size) }} />;
 
 /** แผ่นซ้อนกันแบบ isometric — เงาร่างเป็นข้าวหลามตัด */
 const ADJUSTMENT =
@@ -51,6 +57,15 @@ const EDGE_CHECK =
   '<rect x="13" y="3.5" width="9" height="6"/>' +
   '<rect x="6" y="14.5" width="16" height="6"/>';
 
+/** กระดิ่ง — เปิดคำเตือนที่เคยปิดไว้กลับมา */
+const BELL =
+  '<path d="M12 2 L13 3.8 L16.5 7.2 L16.5 15 L19 18 L5 18 L7.5 15 L7.5 7.2 L11 3.8 Z"/>' +
+  '<rect x="10" y="19" width="4" height="2.6"/>';
+
+/** กากบาท — ใช้เป็นปุ่มปิดเตือนในลิสต์ผลตรวจ */
+const CLOSE =
+  '<path d="M5 6.4 L6.4 5 L12 10.6 L17.6 5 L19 6.4 L13.4 12 L19 17.6 L17.6 19 L12 13.4 L6.4 19 L5 17.6 L10.6 12 Z"/>';
+
 export const AdjustmentLayerIcon = ({ color }: IconProps) => (
   <RawIcon body={ADJUSTMENT} color={color} />
 );
@@ -62,4 +77,10 @@ export const SlidersIcon = ({ color }: IconProps) => (
 );
 export const EdgeCheckIcon = ({ color }: IconProps) => (
   <RawIcon body={EDGE_CHECK} color={color} />
+);
+export const BellIcon = ({ color }: IconProps) => (
+  <RawIcon body={BELL} color={color} />
+);
+export const CloseIcon = ({ color }: IconProps) => (
+  <RawIcon body={CLOSE} color={color} size={12} />
 );

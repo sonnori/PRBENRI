@@ -5,9 +5,18 @@
 // เลยต้องใส่ค่าสำรองไว้ทุกจุด เผื่อ polyfill ไม่ทำงาน
 html,
 body {
-  height: 100vh;
+  height: 100%;
+  margin: 0;
+  // ตัวที่เลื่อนคือ #app ไม่ใช่ body ถ้าปล่อยให้ body สูงตามเนื้อหา
+  // ส่วนที่ล้นออกนอก 100% จะถูกตัดทิ้งเฉยๆ เลื่อนลงไปดูไม่ได้
+  overflow: hidden;
   background-color: var(--uxp-host-background-color, #323232);
   color: var(--uxp-host-text-color, #d8d8d8);
+}
+
+#app {
+  height: 100%;
+  overflow-y: auto;
 }
 
 main {
@@ -126,11 +135,31 @@ h2 {
 
 .finding {
   display: flex;
-  flex-direction: column;
-  padding: 6px 8px;
+  flex-direction: row;
+  align-items: flex-start;
   margin-bottom: 4px;
   border: 1px solid;
   border-radius: 4px;
+}
+
+.finding-body {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  flex-shrink: 1;
+  min-width: 0;
+  padding: 6px 4px 6px 8px;
+  cursor: pointer;
+}
+
+.finding-ignore {
+  display: flex;
+  flex-grow: 0;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  padding: 8px 0;
   cursor: pointer;
 }
 
