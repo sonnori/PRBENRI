@@ -281,10 +281,13 @@ export const addAdjustmentLayer: PluginAction = {
       placedItems.map(() => premierepro.VideoFilterFactory.createComponent(TRANSFORM))
     );
 
+    // แทรกที่ตำแหน่ง 0 แทนการต่อท้าย — Premiere ตรึง Motion/Opacity/Time Remapping
+    // ไว้บนสุดเสมอ Transform จึงไปอยู่ใต้สามอันนั้น แต่เป็นอันแรกของเอฟเฟกต์ที่ใส่เอง
+    // (ตรวจแล้วกับ Premiere 27.0.0) ซึ่งจะมีผลจริงเมื่อใส่หลายเอฟเฟกต์ในอนาคต
     project.lockedAccess(() => {
       project.executeTransaction((compound: AnyItem) => {
         chains.forEach((chain, i) => {
-          compound.addAction(chain.createAppendComponentAction(components[i]));
+          compound.addAction(chain.createInsertComponentAction(components[i], 0));
         });
       }, "Add Transform");
     });
