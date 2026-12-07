@@ -42,8 +42,8 @@ export const App = () => {
   const [current, setCurrent] = useState<number | null>(null);
   // จุดที่เพิ่งกดปิดเตือน เอาออกจากลิสต์ทันทีโดยไม่ต้องสแกนใหม่
   const [dismissed, setDismissed] = useState<number[]>([]);
-  // แถวที่กดแก้ไว้หนึ่งครั้ง รอกดยืนยัน มีได้ทีละแถวเดียว
-  const [armed, setArmed] = useState<number | null>(null);
+  // แถวที่กำลังแก้อยู่ กันกดซ้ำระหว่างที่ Premiere ยังทำไม่เสร็จ
+  const [fixing, setFixing] = useState<number | null>(null);
   const [outcomes, setOutcomes] = useState<Record<number, FixResult>>({});
   // จำไว้ว่าผลที่เห็นอยู่มาจาก action ไหน ปุ่มตรวจใหม่จะได้รันตัวเดิมซ้ำ
   const [lastAction, setLastAction] = useState<(typeof actions)[number] | null>(null);
@@ -70,7 +70,7 @@ export const App = () => {
     setVisited([]);
     setCurrent(null);
     setDismissed([]);
-    setArmed(null);
+    setFixing(null);
     setOutcomes({});
     setLastAction(action);
     try {
@@ -229,26 +229,22 @@ export const App = () => {
                 {finding.fix && !outcomes[i] && (
                   <div
                     className="finding-fix"
-                    title="ขยับขอบที่หลุดให้ไปตรงกับพวก กดสองครั้งเพื่อยืนยัน"
-                    style={{ color: armed === i ? "#e5a34d" : palette.subtle }}
+                    title="ทำตามบรรทัด แก้: ที่เขียนไว้ทันที ย้อนกลับด้วย Cmd+Z"
+                    style={{ color: palette.subtle }}
                     onClick={() => {
-                      if (armed !== i) {
-                        setArmed(i);
-                        return;
-                      }
-                      setArmed(null);
+                      if (fixing !== null) return;
+                      setFixing(i);
+                      const done = (r: FixResult) => {
+                        setOutcomes((prev) => ({ ...prev, [i]: r }));
+                        setFixing(null);
+                      };
                       finding
                         .fix!()
-                        .then((r) => setOutcomes((prev) => ({ ...prev, [i]: r })))
-                        .catch((e) =>
-                          setOutcomes((prev) => ({
-                            ...prev,
-                            [i]: { ok: false, message: String(e) },
-                          }))
-                        );
+                        .then(done)
+                        .catch((e) => done({ ok: false, message: String(e) }));
                     }}
                   >
-                    {armed === i ? "ยืนยัน" : "แก้"}
+                    {fixing === i ? "…" : "แก้"}
                   </div>
                 )}
 

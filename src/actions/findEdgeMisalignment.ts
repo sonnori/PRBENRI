@@ -332,9 +332,25 @@ export const findEdgeMisalignment: PluginAction = {
 
       const lines = outliers.map((edge, i) => {
         const delta = deltas[i];
+        const n = Math.abs(delta);
         const side = edge.kind === "head" ? "หัวคลิป" : "ท้ายคลิป";
-        const dir = delta < 0 ? `เร็วไป ${-delta}` : `ช้าไป ${delta}`;
-        return `V${edge.trackIndex + 1} · ${side} "${edge.clipName}" · ${dir} เฟรม`;
+        const dir = delta < 0 ? `เร็วไป ${n}` : `ช้าไป ${n}`;
+
+        // ขอบที่มาช้าต้องดึงย้อนกลับ ขอบที่มาเร็วต้องดันไปข้างหน้า
+        // "ยืด" ต้องมี media เหลือพอ ส่วน "ตัด" ทำได้เสมอ
+        const plan =
+          edge.kind === "head"
+            ? delta > 0
+              ? `ยืดหัวมาข้างหน้า ${n} เฟรม`
+              : `ตัดหัวเข้ามา ${n} เฟรม`
+            : delta > 0
+              ? `ตัดท้ายเข้ามา ${n} เฟรม`
+              : `ยืดท้ายออกไป ${n} เฟรม`;
+
+        return (
+          `V${edge.trackIndex + 1} · ${side} "${edge.clipName}" · ${dir} เฟรม\n` +
+          `   แก้: ${plan}`
+        );
       });
 
       // ไม่เอาเวลาสัมบูรณ์มาเป็นกุญแจ จุดที่ปิดไว้จะได้ไม่กลับมาเตือนใหม่
@@ -397,7 +413,7 @@ export const findEdgeMisalignment: PluginAction = {
         `เจอ ${total} จุดที่ขอบเหลื่อมกัน (เกณฑ์ ≤ ${TOLERANCE_FRAMES} เฟรม)` +
         (total > shown.length ? `\nแสดง ${shown.length} จุดแรก` : "") +
         silencedNote +
-        `\nกดรายการเพื่อไปยังจุดนั้น · แก้ = ขยับให้ตรง · ✕ = ปิดเตือนจุดที่ตั้งใจ`,
+        `\nกดรายการเพื่อไปยังจุดนั้น · แก้ = ทำตามที่เขียนไว้ทันที · ✕ = ปิดเตือน`,
       findings: shown,
       unsilence: unsilence(silenced),
     };
