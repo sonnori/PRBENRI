@@ -45,6 +45,12 @@ const SLIDERS =
   '<rect x="2" y="16.75" width="20" height="2.5"/>' +
   '<rect x="13" y="14" width="3.5" height="8"/>';
 
+/** เส้นอ้างอิงตั้ง กับสองก้อนที่ขอบไม่ตรงกัน — ก้อนล่างยื่นเลยเส้นออกมา */
+const EDGE_CHECK =
+  '<rect x="10.5" y="1" width="2" height="22"/>' +
+  '<rect x="13" y="3.5" width="9" height="6"/>' +
+  '<rect x="6" y="14.5" width="16" height="6"/>';
+
 export const AdjustmentLayerIcon = ({ color }: IconProps) => (
   <RawIcon body={ADJUSTMENT} color={color} />
 );
@@ -53,4 +59,7 @@ export const OutermostIcon = ({ color }: IconProps) => (
 );
 export const SlidersIcon = ({ color }: IconProps) => (
   <RawIcon body={SLIDERS} color={color} />
+);
+export const EdgeCheckIcon = ({ color }: IconProps) => (
+  <RawIcon body={EDGE_CHECK} color={color} />
 );

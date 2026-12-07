@@ -1,0 +1,272 @@
+import { premierepro } from "../globals";
+import { EdgeCheckIcon } from "./icons";
+import type { PluginAction, ActionResult, Finding } from "./types";
+
+type AnyItem = any;
+
+/**
+ * ขอบที่ห่างจากพวกไม่เกินนี้ ถือว่า "ตั้งใจให้ตรงกันแต่พลาด"
+ * ห่างกว่านี้ถือว่าตั้งใจวางคนละที่ ไม่รายงาน
+ */
+const TOLERANCE_FRAMES = 5;
+
+/** กันลิสต์ยาวจนแผงใช้ไม่ได้ ถ้าเกินนี้จะบอกว่ามีอีกเท่าไร */
+const MAX_FINDINGS = 50;
+
+/** หน่วยเวลาภายในของ Premiere — คงที่ ไม่ขึ้นกับ frame rate */
+const TICKS_PER_SECOND = 254016000000;
+
+/** ขอบหนึ่งด้านของคลิปหนึ่งก้อน */
+type Edge = {
+  ticks: number;
+  /** index ฐาน 0 ผู้ใช้เห็นเป็น V(index+1) */
+  trackIndex: number;
+  clipName: string;
+  kind: "head" | "tail";
+  /** เวลาเริ่มของคลิปเจ้าของขอบ ใช้ตามหาคลิปนี้อีกครั้งตอนผู้ใช้กดดู */
+  clipStart: number;
+};
+
+/**
+ * หา ticks ต่อเฟรมของ sequence
+ *
+ * typings บอกว่าอยู่ที่ SequenceSettings แต่เผื่อ runtime ไม่ตรง
+ * เลยลองทาง sequence ตรงๆ ด้วย คืน 0 ถ้าอ่านไม่ได้เลย
+ */
+async function ticksPerFrameOf(sequence: AnyItem): Promise<number> {
+  try {
+    const settings = await sequence.getSettings();
+    const rate = settings?.getVideoFrameRate?.();
+    if (rate?.ticksPerFrame) return rate.ticksPerFrame;
+  } catch {
+    /* ลองทางถัดไป */
+  }
+  try {
+    const rate = sequence.getVideoFrameRate?.();
+    if (rate?.ticksPerFrame) return rate.ticksPerFrame;
+  } catch {
+    /* ยอมแพ้ */
+  }
+  return 0;
+}
+
+/**
+ * timecode แบบ non-drop-frame
+ *
+ * sequence 29.97 ที่ตั้งเป็น drop-frame จะเห็นเลขต่างจากใน Premiere เล็กน้อย
+ * ไม่ใช่ปัญหาเพราะกดรายการแล้ว playhead วิ่งไปเองด้วย ticks จริง
+ */
+function timecode(ticks: number, tpf: number, fps: number): string {
+  const frames = Math.round(ticks / tpf);
+  const round = Math.max(1, Math.round(fps));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const totalSeconds = Math.floor(frames / round);
+  return [
+    pad(Math.floor(totalSeconds / 3600)),
+    pad(Math.floor(totalSeconds / 60) % 60),
+    pad(totalSeconds % 60),
+    pad(frames % round),
+  ].join(":");
+}
+
+/** อ่านขอบทั้งหมดของทุกแทร็กวิดีโอ เรียงตามเวลา */
+async function collectEdges(sequence: AnyItem): Promise<Edge[]> {
+  const edges: Edge[] = [];
+  const trackCount = await sequence.getVideoTrackCount();
+
+  for (let t = 0; t < trackCount; t++) {
+    const track = await sequence.getVideoTrack(t);
+    const items = await track.getTrackItems(
+      premierepro.Constants.TrackItemType.CLIP,
+      false
+    );
+
+    // ยิงพร้อมกันทั้งแทร็ก เรียงทีละก้อนช้าเกินไปใน sequence ใหญ่ๆ
+    const clips = await Promise.all(
+      items.map(async (item: AnyItem) => ({
+        start: (await item.getStartTime()).ticksNumber,
+        end: (await item.getEndTime()).ticksNumber,
+        name: await item.getName(),
+      }))
+    );
+
+    for (const clip of clips) {
+      edges.push({
+        ticks: clip.start,
+        trackIndex: t,
+        clipName: clip.name,
+        kind: "head",
+        clipStart: clip.start,
+      });
+      edges.push({
+        ticks: clip.end,
+        trackIndex: t,
+        clipName: clip.name,
+        kind: "tail",
+        clipStart: clip.start,
+      });
+    }
+  }
+
+  return edges.sort((a, b) => a.ticks - b.ticks);
+}
+
+/**
+ * จับขอบที่อยู่ใกล้กันเป็นกลุ่มเดียว
+ *
+ * วัดระยะจากขอบแรกของกลุ่มเสมอ ไม่ใช่จากขอบก่อนหน้า ไม่งั้นขอบที่เรียงกัน
+ * ห่างทีละเฟรมจะลากกลุ่มยาวไปเรื่อยๆ จนกินทั้ง timeline
+ */
+function clusterEdges(edges: Edge[], toleranceTicks: number): Edge[][] {
+  const clusters: Edge[][] = [];
+  let current: Edge[] = [];
+
+  for (const edge of edges) {
+    if (current.length === 0 || edge.ticks - current[0].ticks <= toleranceTicks) {
+      current.push(edge);
+    } else {
+      clusters.push(current);
+      current = [edge];
+    }
+  }
+  if (current.length > 0) clusters.push(current);
+
+  return clusters;
+}
+
+/** เวลาที่ขอบส่วนใหญ่ในกลุ่มใช้ร่วมกัน = จุดที่น่าจะตั้งใจ เสมอกันให้เอาตัวที่มาก่อน */
+function dominantTicks(cluster: Edge[]): number {
+  const counts = new Map<number, number>();
+  for (const edge of cluster) {
+    counts.set(edge.ticks, (counts.get(edge.ticks) ?? 0) + 1);
+  }
+
+  let best = cluster[0].ticks;
+  let bestCount = -1;
+  for (const [ticks, count] of counts) {
+    if (count > bestCount || (count === bestCount && ticks < best)) {
+      best = ticks;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+/**
+ * พาผู้ใช้ไปยังจุดที่รายงาน แล้วเลือกคลิปที่หลุดไว้ให้
+ *
+ * ตามหาคลิปใหม่ด้วยเวลาเริ่มแทนที่จะเก็บ reference ไว้ เพราะระหว่างนี้
+ * ผู้ใช้อาจแก้ timeline ไปแล้ว และ reference ของ Premiere ก็หมดอายุง่าย
+ */
+function revealer(ticks: number, clips: Array<{ trackIndex: number; clipStart: number }>) {
+  return async () => {
+    const project = await premierepro.Project.getActiveProject();
+    if (!project) return;
+    const sequence = await project.getActiveSequence();
+    if (!sequence) return;
+
+    await sequence.setPlayerPosition(
+      premierepro.TickTime.createWithTicks(String(ticks))
+    );
+
+    const found: AnyItem[] = [];
+    for (const want of clips) {
+      const track = await sequence.getVideoTrack(want.trackIndex);
+      const items = await track.getTrackItems(
+        premierepro.Constants.TrackItemType.CLIP,
+        false
+      );
+      for (const item of items) {
+        if ((await item.getStartTime()).ticksNumber === want.clipStart) {
+          found.push(item);
+          break;
+        }
+      }
+    }
+    if (found.length === 0) return;
+
+    // selection ใช้ได้เฉพาะใน callback ห้ามมี await คั่นข้างใน
+    premierepro.TrackItemSelection.createEmptySelection((selection: AnyItem) => {
+      for (const item of found) selection.addItem(item, true);
+      sequence.setSelection(selection);
+    });
+  };
+}
+
+export const findEdgeMisalignment: PluginAction = {
+  id: "check.edgeMisalignment",
+  name: `Find Misaligned Edges (≤ ${TOLERANCE_FRAMES} frames)`,
+  shortLabel: "ขอบเหลื่อม",
+  icon: EdgeCheckIcon,
+  group: "Check",
+  run: async (): Promise<ActionResult> => {
+    const project = await premierepro.Project.getActiveProject();
+    if (!project) return { ok: false, message: "ไม่พบโปรเจกต์ที่เปิดอยู่" };
+
+    const sequence = await project.getActiveSequence();
+    if (!sequence) return { ok: false, message: "ไม่พบ sequence ที่เปิดอยู่" };
+
+    const tpf = await ticksPerFrameOf(sequence);
+    if (!tpf) {
+      return { ok: false, message: "อ่าน frame rate ของ sequence ไม่ได้" };
+    }
+    const fps = TICKS_PER_SECOND / tpf;
+
+    const edges = await collectEdges(sequence);
+    const trackCount = await sequence.getVideoTrackCount();
+    if (edges.length === 0) {
+      return { ok: false, message: "ไม่มีคลิปวิดีโอใน sequence นี้" };
+    }
+
+    const clusters = clusterEdges(edges, TOLERANCE_FRAMES * tpf);
+    const findings: Finding[] = [];
+
+    for (const cluster of clusters) {
+      // ขอบในกลุ่มตรงกันหมด = จุดตัดนี้สะอาด
+      if (new Set(cluster.map((e) => e.ticks)).size < 2) continue;
+
+      const base = dominantTicks(cluster);
+      const outliers = cluster.filter((e) => e.ticks !== base);
+      const deltas = outliers.map((e) => Math.round((e.ticks - base) / tpf));
+      const worst = Math.max(...deltas.map(Math.abs));
+
+      const lines = outliers.map((edge, i) => {
+        const delta = deltas[i];
+        const side = edge.kind === "head" ? "หัวคลิป" : "ท้ายคลิป";
+        const dir = delta < 0 ? `เร็วไป ${-delta}` : `ช้าไป ${delta}`;
+        return `V${edge.trackIndex + 1} · ${side} "${edge.clipName}" · ${dir} เฟรม`;
+      });
+
+      findings.push({
+        label: `${timecode(base, tpf, fps)} · เหลื่อม ${worst} เฟรม`,
+        detail: [...lines, `ขอบที่ตรงกัน ${cluster.length - outliers.length} อัน`].join("\n"),
+        reveal: revealer(
+          base,
+          outliers.map((e) => ({ trackIndex: e.trackIndex, clipStart: e.clipStart }))
+        ),
+      });
+    }
+
+    const total = findings.length;
+    const shown = findings.slice(0, MAX_FINDINGS);
+
+    if (total === 0) {
+      return {
+        ok: true,
+        message:
+          `สแกน ${trackCount} แทร็กวิดีโอ · ${edges.length} ขอบ\n` +
+          `ขอบตรงกันหมด ไม่พบจุดเหลื่อมในเกณฑ์ ≤ ${TOLERANCE_FRAMES} เฟรม`,
+      };
+    }
+
+    return {
+      ok: false,
+      message:
+        `สแกน ${trackCount} แทร็กวิดีโอ · ${edges.length} ขอบ\n` +
+        `เจอ ${total} จุดที่ขอบเหลื่อมกัน (เกณฑ์ ≤ ${TOLERANCE_FRAMES} เฟรม)` +
+        (total > shown.length ? `\nแสดง ${shown.length} จุดแรก` : "") +
+        `\nกดรายการเพื่อไปยังจุดนั้นและเลือกคลิปที่หลุดให้`,
+      findings: shown,
+    };
+  },
+};

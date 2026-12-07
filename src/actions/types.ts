@@ -7,9 +7,25 @@ import type { ComponentType } from "react";
  * action หนึ่งตัว -> ปุ่มในแผง + (ภายหลัง) command ของ Spell Book
  * เพิ่ม action ใหม่ = เพิ่ม object ใน src/actions/index.ts ที่เดียว
  */
+/**
+ * หนึ่งรายการในผลตรวจที่กดแล้วพาไปดูของจริงได้
+ *
+ * action ที่เป็น "ตัวตรวจ" ไม่ควรแก้อะไรเอง — รายงานแล้วให้ผู้ใช้
+ * ไล่ยืนยันทีละจุด reveal จึงทำได้แค่พาไปยังจุดนั้น ไม่เปลี่ยนงาน
+ */
+export type Finding = {
+  /** บรรทัดหัวของรายการ ควรขึ้นต้นด้วย timecode */
+  label: string;
+  /** รายละเอียดใต้ label หลายบรรทัดได้ */
+  detail: string;
+  reveal: () => Promise<void>;
+};
+
 export type ActionResult = {
   ok: boolean;
   message: string;
+  /** ถ้ามี แผงจะแสดงเป็นลิสต์ที่กดได้ใต้ message */
+  findings?: Finding[];
 };
 
 export type PluginAction = {

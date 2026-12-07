@@ -36,6 +36,9 @@ export const App = () => {
   const [running, setRunning] = useState<string | null>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
   const [theme, setTheme] = useState<string>(currentTheme);
+  // จำว่าไล่ดูถึงจุดไหนแล้ว ลิสต์ยาวๆ จะได้ไม่หลงว่าดูอันไหนไปแล้ว
+  const [visited, setVisited] = useState<number[]>([]);
+  const [current, setCurrent] = useState<number | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
 
   // ถาม GitHub ครั้งเดียวตอนเปิดแผง ล้มเหลวก็เงียบไป ไม่ขวางการใช้งาน
@@ -56,6 +59,8 @@ export const App = () => {
   const runAction = async (action: (typeof actions)[number]) => {
     setRunning(action.id);
     setResult(null);
+    setVisited([]);
+    setCurrent(null);
     try {
       setResult(await action.run());
     } catch (e) {
@@ -132,6 +137,40 @@ export const App = () => {
           style={{ backgroundColor: palette.surface, color: palette.ink }}
         >
           {result.message}
+        </div>
+      )}
+
+      {result?.findings && (
+        <div className="findings">
+          {result.findings.map((finding, i) => {
+            const seen = visited.indexOf(i) >= 0;
+            const classes = ["finding"];
+            if (seen) classes.push("is-seen");
+            if (current === i) classes.push("is-current");
+            return (
+              <div
+                className={classes.join(" ")}
+                key={i}
+                style={{
+                  backgroundColor: palette.surface,
+                  borderColor: current === i ? palette.ink : palette.border,
+                }}
+                onClick={() => {
+                  setCurrent(i);
+                  setVisited((prev) => (prev.indexOf(i) >= 0 ? prev : [...prev, i]));
+                  // ล้มเหลวก็ไม่ควรทำให้แผงพัง แค่บอกไว้ใน console
+                  finding.reveal().catch((e) => console.error(e));
+                }}
+              >
+                <span className="finding-label" style={{ color: palette.ink }}>
+                  {finding.label}
+                </span>
+                <span className="finding-detail" style={{ color: palette.subtle }}>
+                  {finding.detail}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </main>
