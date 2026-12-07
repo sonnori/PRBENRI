@@ -25,36 +25,51 @@ function isNewer(latest: string, current: string): boolean {
 }
 
 /**
- * ถาม GitHub ว่ามีเวอร์ชันใหม่กว่าที่ติดตั้งอยู่ไหม
+ * ผลการถาม GitHub
  *
- * คืน null เมื่อเป็นเวอร์ชันล่าสุดแล้ว หรือเมื่อถามไม่สำเร็จ —
- * การเช็คอัปเดตล้มเหลวไม่ควรไปรบกวนการใช้งานปกติ
- * (ไม่มีเน็ต, repo ยังไม่มี release, GitHub ล่ม ฯลฯ)
+ * แยก "ล่าสุดแล้ว" ออกจาก "ถามไม่สำเร็จ" เพราะตอนผู้ใช้กดเช็คเอง
+ * สองอย่างนี้ต้องบอกคนละแบบ ถ้าเน็ตล่มแล้วไปบอกว่าล่าสุดแล้วคือโกหก
  */
-export async function checkForUpdate(): Promise<UpdateInfo | null> {
+export type UpdateStatus =
+  | { kind: "update"; info: UpdateInfo }
+  | { kind: "current"; latest: string }
+  | { kind: "failed" };
+
+export async function fetchUpdateStatus(): Promise<UpdateStatus> {
   try {
     const res = await fetch(LATEST_RELEASE, {
       headers: { Accept: "application/vnd.github+json" },
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { kind: "failed" };
 
     const data = await res.json();
     const latest = String(data.tag_name ?? "").replace(/^v/i, "");
-    if (!latest || !isNewer(latest, currentVersion)) return null;
+    if (!latest) return { kind: "failed" };
+    if (!isNewer(latest, currentVersion)) return { kind: "current", latest };
 
     const ccx = (data.assets ?? []).find((a: any) =>
       String(a.name ?? "").endsWith(".ccx")
     );
     return {
-      current: currentVersion,
-      latest,
-      pageUrl: data.html_url ?? `https://github.com/${REPO}/releases`,
-      downloadUrl: ccx?.browser_download_url ?? null,
+      kind: "update",
+      info: {
+        current: currentVersion,
+        latest,
+        pageUrl: data.html_url ?? `https://github.com/${REPO}/releases`,
+        downloadUrl: ccx?.browser_download_url ?? null,
+      },
     };
   } catch (e) {
+    // ไม่มีเน็ต, repo ยังไม่มี release, GitHub ล่ม — ไม่ควรรบกวนการใช้งาน
     console.log("เช็คอัปเดตไม่สำเร็จ:", e);
-    return null;
+    return { kind: "failed" };
   }
+}
+
+/** ทางลัดสำหรับการเช็คอัตโนมัติตอนเปิดแผง ที่สนใจแค่ว่ามีของใหม่ไหม */
+export async function checkForUpdate(): Promise<UpdateInfo | null> {
+  const status = await fetchUpdateStatus();
+  return status.kind === "update" ? status.info : null;
 }
 
 /**

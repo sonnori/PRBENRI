@@ -1,7 +1,7 @@
 {
   "name": "com.prbenri.uxp",
   "private": true,
-  "version": "0.0.25",
+  "version": "0.0.26",
   "type": "module",
   "scripts": {
     "dev": "cross-env MODE=dev vite build --watch",
@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "ccx-install": "cross-env BOLT_ACTION=ccx-install vite",
     "ccx-uninstall": "cross-env BOLT_ACTION=ccx-uninstall vite",
-    "hmr": "vite"
+    "hmr": "vite",
+    "release": "npm run ccx && cp ccx/com.prbenri.uxp_premierepro.ccx \"ccx/PRBENRI-$npm_package_version.ccx\" && gh release create \"v$npm_package_version\" \"ccx/PRBENRI-$npm_package_version.ccx\" --title \"PRBENRI v$npm_package_version\" --generate-notes"
   },
   "dependencies": {
     "comlink": "^4.4.2",

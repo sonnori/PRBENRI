@@ -6,6 +6,7 @@ import { CloseIcon } from "./actions/icons";
 import { currentTheme, paletteFor } from "./theme";
 import {
   checkForUpdate,
+  fetchUpdateStatus,
   openInBrowser,
   currentVersion,
   type UpdateInfo,
@@ -48,6 +49,10 @@ export const App = () => {
   // จำไว้ว่าผลที่เห็นอยู่มาจาก action ไหน ปุ่มตรวจใหม่จะได้รันตัวเดิมซ้ำ
   const [lastAction, setLastAction] = useState<(typeof actions)[number] | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  // ผลของการกดเช็คเอง แยกจากการเช็คอัตโนมัติที่เงียบไว้ตอนล้มเหลว
+  const [checkState, setCheckState] = useState<
+    "idle" | "checking" | "current" | "failed"
+  >("idle");
 
   // ถาม GitHub ครั้งเดียวตอนเปิดแผง ล้มเหลวก็เงียบไป ไม่ขวางการใช้งาน
   useEffect(() => {
@@ -141,6 +146,31 @@ export const App = () => {
 
       <div className="version" style={{ color: palette.subtle }}>
         PRBENRI v{currentVersion}
+        {" · "}
+        <span
+          className="version-check"
+          style={{ color: palette.subtle }}
+          onClick={() => {
+            if (checkState === "checking") return;
+            setCheckState("checking");
+            fetchUpdateStatus().then((status) => {
+              if (status.kind === "update") {
+                setUpdate(status.info);
+                setCheckState("idle");
+              } else {
+                setCheckState(status.kind === "current" ? "current" : "failed");
+              }
+            });
+          }}
+        >
+          {checkState === "checking"
+            ? "กำลังเช็ค…"
+            : checkState === "current"
+              ? "ล่าสุดแล้ว"
+              : checkState === "failed"
+                ? "เช็คไม่ได้ ลองใหม่"
+                : "ตรวจอัปเดต"}
+        </span>
       </div>
 
       {result && (
