@@ -184,3 +184,42 @@ h2 {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+
+// แถบเครื่องมือเหนือลิสต์ผลตรวจ
+.toolbar {
+  display: flex;
+  flex-direction: row;
+  margin-top: 6px;
+}
+
+.tool {
+  flex-grow: 0;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  margin-right: 6px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.finding-fix {
+  display: flex;
+  flex-grow: 0;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.finding-outcome {
+  font-size: 10px;
+  line-height: 1.45;
+  margin-top: 3px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

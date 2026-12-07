@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 
 import { actions } from "./actions";
-import type { ActionResult } from "./actions";
+import type { ActionResult, FixResult } from "./actions";
 import { CloseIcon } from "./actions/icons";
 import { currentTheme, paletteFor } from "./theme";
 import {
@@ -42,6 +42,11 @@ export const App = () => {
   const [current, setCurrent] = useState<number | null>(null);
   // จุดที่เพิ่งกดปิดเตือน เอาออกจากลิสต์ทันทีโดยไม่ต้องสแกนใหม่
   const [dismissed, setDismissed] = useState<number[]>([]);
+  // แถวที่กดแก้ไว้หนึ่งครั้ง รอกดยืนยัน มีได้ทีละแถวเดียว
+  const [armed, setArmed] = useState<number | null>(null);
+  const [outcomes, setOutcomes] = useState<Record<number, FixResult>>({});
+  // จำไว้ว่าผลที่เห็นอยู่มาจาก action ไหน ปุ่มตรวจใหม่จะได้รันตัวเดิมซ้ำ
+  const [lastAction, setLastAction] = useState<(typeof actions)[number] | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
 
   // ถาม GitHub ครั้งเดียวตอนเปิดแผง ล้มเหลวก็เงียบไป ไม่ขวางการใช้งาน
@@ -65,6 +70,9 @@ export const App = () => {
     setVisited([]);
     setCurrent(null);
     setDismissed([]);
+    setArmed(null);
+    setOutcomes({});
+    setLastAction(action);
     try {
       setResult(await action.run());
     } catch (e) {
@@ -144,6 +152,36 @@ export const App = () => {
         </div>
       )}
 
+      {result && (result.findings || result.unsilence) && lastAction && (
+        <div className="toolbar">
+          <div
+            className="tool"
+            style={{ backgroundColor: palette.surface, borderColor: palette.border, color: palette.ink }}
+            onClick={() => {
+              if (running === null) runAction(lastAction);
+            }}
+          >
+            {running !== null ? "กำลังตรวจ…" : "ตรวจใหม่"}
+          </div>
+
+          {result.unsilence && (
+            <div
+              className="tool"
+              style={{ backgroundColor: palette.surface, borderColor: palette.border, color: palette.ink }}
+              onClick={() => {
+                if (running !== null) return;
+                // ล้างแล้วตรวจซ้ำทันที ไม่งั้นลิสต์ที่เห็นยังเป็นของรอบก่อน
+                result.unsilence!.run()
+                  .then(() => runAction(lastAction))
+                  .catch((e) => console.error(e));
+              }}
+            >
+              ล้างที่ปิดไว้ ({result.unsilence.count})
+            </div>
+          )}
+        </div>
+      )}
+
       {result?.findings && (
         <div className="findings">
           {result.findings.map((finding, i) => {
@@ -178,7 +216,41 @@ export const App = () => {
                   <span className="finding-detail" style={{ color: palette.subtle }}>
                     {finding.detail}
                   </span>
+                  {outcomes[i] && (
+                    <span
+                      className="finding-outcome"
+                      style={{ color: outcomes[i].ok ? "#6fbf73" : "#e5a34d" }}
+                    >
+                      {outcomes[i].message}
+                    </span>
+                  )}
                 </div>
+
+                {finding.fix && !outcomes[i] && (
+                  <div
+                    className="finding-fix"
+                    title="ขยับขอบที่หลุดให้ไปตรงกับพวก กดสองครั้งเพื่อยืนยัน"
+                    style={{ color: armed === i ? "#e5a34d" : palette.subtle }}
+                    onClick={() => {
+                      if (armed !== i) {
+                        setArmed(i);
+                        return;
+                      }
+                      setArmed(null);
+                      finding
+                        .fix!()
+                        .then((r) => setOutcomes((prev) => ({ ...prev, [i]: r })))
+                        .catch((e) =>
+                          setOutcomes((prev) => ({
+                            ...prev,
+                            [i]: { ok: false, message: String(e) },
+                          }))
+                        );
+                    }}
+                  >
+                    {armed === i ? "ยืนยัน" : "แก้"}
+                  </div>
+                )}
 
                 {finding.ignore && (
                   <div

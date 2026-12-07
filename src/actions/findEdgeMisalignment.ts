@@ -1,7 +1,7 @@
 import { premierepro } from "../globals";
 import { EdgeCheckIcon } from "./icons";
-import type { PluginAction, ActionResult, Finding } from "./types";
-import { loadIgnored, addIgnored } from "./lib/ignoreList";
+import type { PluginAction, ActionResult, Finding, FixResult } from "./types";
+import { loadIgnored, addIgnored, clearIgnored } from "./lib/ignoreList";
 
 type AnyItem = any;
 
@@ -194,6 +194,102 @@ function revealer(ticks: number, clips: Array<{ trackIndex: number; clipStart: n
   };
 }
 
+/** คลิปหนึ่งก้อนที่ต้องขยับ พร้อมข้อมูลพอให้ตามหามันเจออีกครั้ง */
+type Target = { trackIndex: number; clipStart: number; kind: "head" | "tail" };
+
+async function findByStart(
+  sequence: AnyItem,
+  trackIndex: number,
+  startTicks: number
+): Promise<AnyItem | null> {
+  const track = await sequence.getVideoTrack(trackIndex);
+  const items = await track.getTrackItems(
+    premierepro.Constants.TrackItemType.CLIP,
+    false
+  );
+  for (const item of items) {
+    if ((await item.getStartTime()).ticksNumber === startTicks) return item;
+  }
+  return null;
+}
+
+/**
+ * ขยับขอบที่หลุดให้ไปตรงกับพวก
+ *
+ * createSetStartAction / createSetEndAction ตั้งเวลาของขอบใน sequence ตรงๆ
+ * ทั้งหมดอยู่ใน transaction เดียว ผู้ใช้จึง Cmd+Z กลับได้ครั้งเดียวจบ
+ *
+ * อ่านค่ากลับมาเทียบของเดิมด้วย เพราะ Premiere อาจไม่ยอมขยับเมื่อไม่มี media
+ * เหลือให้ยืด และยังบอกได้ด้วยว่ามันตัดขอบให้ หรือลากทั้งก้อนไป
+ */
+function fixer(base: number, targets: Target[]) {
+  return async (): Promise<FixResult> => {
+    const project = await premierepro.Project.getActiveProject();
+    if (!project) return { ok: false, message: "ไม่พบโปรเจกต์ที่เปิดอยู่" };
+    const sequence = await project.getActiveSequence();
+    if (!sequence) return { ok: false, message: "ไม่พบ sequence ที่เปิดอยู่" };
+
+    const before: Array<{ target: Target; item: AnyItem; end: number }> = [];
+    for (const target of targets) {
+      const item = await findByStart(sequence, target.trackIndex, target.clipStart);
+      if (!item) {
+        return {
+          ok: false,
+          message: `หาคลิปบน V${target.trackIndex + 1} ไม่เจอ — timeline เปลี่ยนไปแล้ว กดตรวจใหม่`,
+        };
+      }
+      before.push({ target, item, end: (await item.getEndTime()).ticksNumber });
+    }
+
+    const time = premierepro.TickTime.createWithTicks(String(base));
+    project.lockedAccess(() => {
+      project.executeTransaction((compound: AnyItem) => {
+        for (const row of before) {
+          compound.addAction(
+            row.target.kind === "head"
+              ? row.item.createSetStartAction(time)
+              : row.item.createSetEndAction(time)
+          );
+        }
+      }, "Align clip edges");
+    });
+
+    const stuck: string[] = [];
+    const slid: string[] = [];
+    for (const row of before) {
+      const label = `V${row.target.trackIndex + 1}`;
+      // ขอบหัวที่ขยับแล้วจะเริ่มที่ base ส่วนขอบท้ายยังเริ่มที่เดิม
+      const item = await findByStart(
+        sequence,
+        row.target.trackIndex,
+        row.target.kind === "head" ? base : row.target.clipStart
+      );
+      if (!item) {
+        stuck.push(label);
+        continue;
+      }
+      const end = (await item.getEndTime()).ticksNumber;
+      const edge = row.target.kind === "head" ? base : end;
+      if (edge !== base) stuck.push(label);
+      // ตัดขอบหัวไม่ควรทำให้ขอบท้ายขยับตาม ถ้าขยับแปลว่าลากทั้งก้อน
+      else if (row.target.kind === "head" && end !== row.end) slid.push(label);
+    }
+
+    if (stuck.length === targets.length) {
+      return {
+        ok: false,
+        message: `ขยับไม่ได้เลย (${stuck.join(", ")}) อาจไม่มี media เหลือให้ยืด`,
+      };
+    }
+
+    const notes = [`ขยับให้ตรงแล้ว ${targets.length - stuck.length} ขอบ`];
+    if (stuck.length > 0) notes.push(`${stuck.join(", ")} ขยับไม่ได้`);
+    if (slid.length > 0) notes.push(`${slid.join(", ")} เลื่อนทั้งก้อน ไม่ได้ตัดแค่ขอบ`);
+    notes.push("Cmd+Z ถ้าไม่ถูกใจ");
+    return { ok: stuck.length === 0 && slid.length === 0, message: notes.join(" · ") };
+  };
+}
+
 export const findEdgeMisalignment: PluginAction = {
   id: "check.edgeMisalignment",
   name: `Find Misaligned Edges (≤ ${TOLERANCE_FRAMES} frames)`,
@@ -263,6 +359,14 @@ export const findEdgeMisalignment: PluginAction = {
           outliers.map((e) => ({ trackIndex: e.trackIndex, clipStart: e.clipStart }))
         ),
         ignore: () => addIgnored(key),
+        fix: fixer(
+          base,
+          outliers.map((e) => ({
+            trackIndex: e.trackIndex,
+            clipStart: e.clipStart,
+            kind: e.kind,
+          }))
+        ),
       });
     }
 
@@ -270,6 +374,10 @@ export const findEdgeMisalignment: PluginAction = {
     const shown = findings.slice(0, MAX_FINDINGS);
 
     const silencedNote = silenced > 0 ? `\nปิดเตือนไว้ ${silenced} จุด` : "";
+    const unsilence = (count: number) =>
+      count > 0
+        ? { count, run: async () => void (await clearIgnored()) }
+        : undefined;
 
     if (total === 0) {
       return {
@@ -278,6 +386,7 @@ export const findEdgeMisalignment: PluginAction = {
           `สแกน ${trackCount} แทร็กวิดีโอ · ${edges.length} ขอบ\n` +
           `ขอบตรงกันหมด ไม่พบจุดเหลื่อมในเกณฑ์ ≤ ${TOLERANCE_FRAMES} เฟรม` +
           silencedNote,
+        unsilence: unsilence(silenced),
       };
     }
 
@@ -288,8 +397,9 @@ export const findEdgeMisalignment: PluginAction = {
         `เจอ ${total} จุดที่ขอบเหลื่อมกัน (เกณฑ์ ≤ ${TOLERANCE_FRAMES} เฟรม)` +
         (total > shown.length ? `\nแสดง ${shown.length} จุดแรก` : "") +
         silencedNote +
-        `\nกดรายการเพื่อไปยังจุดนั้น · กด ✕ เพื่อปิดเตือนจุดที่ตั้งใจ`,
+        `\nกดรายการเพื่อไปยังจุดนั้น · แก้ = ขยับให้ตรง · ✕ = ปิดเตือนจุดที่ตั้งใจ`,
       findings: shown,
+      unsilence: unsilence(silenced),
     };
   },
 };

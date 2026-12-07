@@ -21,13 +21,22 @@ export type Finding = {
   reveal: () => Promise<void>;
   /** ถ้ามี แผงจะแสดงปุ่มปิดเตือนให้ สำหรับจุดที่ตั้งใจทำแบบนั้น */
   ignore?: () => Promise<void>;
+  /**
+   * ถ้ามี แผงจะแสดงปุ่มแก้ให้ โดยบังคับกดยืนยันอีกครั้งก่อนลงมือ
+   * ตัวแก้ต้องทำในหนึ่ง transaction เสมอ ผู้ใช้จะได้ Cmd+Z กลับได้ครั้งเดียวจบ
+   */
+  fix?: () => Promise<FixResult>;
 };
+
+export type FixResult = { ok: boolean; message: string };
 
 export type ActionResult = {
   ok: boolean;
   message: string;
   /** ถ้ามี แผงจะแสดงเป็นลิสต์ที่กดได้ใต้ message */
   findings?: Finding[];
+  /** ถ้ามี แผงจะมีปุ่มเปิดเตือนที่ปิดไว้กลับมา เหนือลิสต์ */
+  unsilence?: { count: number; run: () => Promise<void> };
 };
 
 export type PluginAction = {
