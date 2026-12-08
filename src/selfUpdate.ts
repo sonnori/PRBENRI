@@ -34,6 +34,25 @@ type Fs = {
 
 const fsp = () => require("fs") as unknown as Fs;
 
+/**
+ * เขียนบันทึกการอัปเดตลงโฟลเดอร์ข้อมูลของปลั๊กอิน
+ *
+ * แบนเนอร์กว้างไม่พอจะโชว์ path ยาวๆ และคอนโซลของ UXP ต้องเปิด UDT ถึงจะเห็น
+ * ไฟล์ในโฟลเดอร์ข้อมูลอ่านจาก Finder หรือ terminal ได้ตรงๆ
+ */
+async function logDiag(lines: string[]) {
+  try {
+    const { storage } = require("uxp") as typeof import("uxp");
+    const folder = await storage.localFileSystem.getDataFolder();
+    const file = await folder.createFile("update-log.txt", { overwrite: true });
+    await file.write(
+      [`เวลา: ${new Date().toISOString()}`, ...lines].join("\n") + "\n"
+    );
+  } catch (e) {
+    console.log("เขียน log ไม่ได้:", e);
+  }
+}
+
 /** ต่อ path ด้วยตัวคั่นของระบบที่กำลังรันอยู่ ดูจาก path ที่ UXP ให้มา */
 function joiner(samplePath: string) {
   const sep = samplePath.includes("\\") ? "\\" : "/";
@@ -55,33 +74,108 @@ type Layout = {
   externalDir: string;
   /** ไฟล์ทะเบียนที่ Premiere อ่านตอนเปิด */
   registryPath: string;
+  /** ทะเบียนที่อ่านมาได้แล้ว อ่านซ้ำไม่ได้แปลว่าเปล่าประโยชน์ */
+  registry: any;
   path: ReturnType<typeof joiner>;
+  /**
+   * แปลง path ให้อยู่ในรูปที่ fs ของ UXP รับ
+   *
+   * รูปที่ใช้ได้ไม่เหมือนกันในแต่ละเครื่อง/แต่ละเวอร์ชัน path ของ macOS มี
+   * ช่องว่างใน "Application Support" ซึ่งอาจต้องเข้ารหัสถ้า UXP มองเป็น URL
+   * เลยหาเอาตอนรันว่ารูปไหนอ่านไฟล์ได้จริง แล้วใช้รูปนั้นกับทุกคำสั่งต่อจากนั้น
+   */
+  fsPath: (p: string) => string;
 };
 
+/** รูปแบบ path ที่ fs ของ UXP อาจรับ เรียงจากที่น่าจะใช่ที่สุด */
+const PATH_FORMS: { name: string; of: (p: string) => string }[] = [
+  { name: "bare", of: (p) => p },
+  { name: "file:", of: (p) => `file:${p}` },
+  { name: "file: encoded", of: (p) => `file:${encodeURI(p)}` },
+  { name: "file://", of: (p) => `file://${p}` },
+  { name: "file:// encoded", of: (p) => `file://${encodeURI(p)}` },
+];
+
 /**
- * หาที่อยู่ของทุกอย่างจากโฟลเดอร์ตัวเอง ไม่ฮาร์ดโค้ด home directory
+ * หาที่อยู่ของทุกอย่างโดยไม่ฮาร์ดโค้ด home directory
  *
- *   .../Adobe/UXP/Plugins/External/com.prbenri.uxp_premierepro_0.0.26
- *                 └─ ขึ้นไป 3 ชั้นจะเจอ UXP ที่มี PluginsInfo อยู่ข้างใน
+ * ถามตำแหน่งตัวเองจาก UXP ได้สองทาง ซึ่งให้ path คนละที่กัน:
+ *
+ *   Plugins/External/com.prbenri.uxp_premierepro_0.0.28       ← getPluginFolder
+ *   PluginsStorage/PPRO/27/External/com.prbenri.../PluginData ← getDataFolder
+ *
+ * ทั้งคู่อยู่ใต้โฟลเดอร์ UXP เดียวกัน แค่คนละความลึก ลองทั้งสองทางเพราะ
+ * getPluginFolder อาจคืน path เสมือนที่ fs เอาไปใช้ต่อไม่ได้
  */
 async function findLayout(): Promise<Layout> {
+  const fs = fsp();
   const { storage } = require("uxp") as typeof import("uxp");
-  const folder = await storage.localFileSystem.getPluginFolder();
-  const currentDir: string = folder.nativePath;
-  const path = joiner(currentDir);
+  const lfs = storage.localFileSystem;
 
-  const uxpDir = path.up(currentDir, 3);
-  return {
-    currentDir,
-    externalDir: path.up(currentDir, 1),
-    registryPath: path.join(uxpDir, "PluginsInfo", "v1", "premierepro.json"),
-    path,
-  };
+  const tried: string[] = [];
+  const roots: { uxpDir: string; currentDir: string | null }[] = [];
+
+  try {
+    const pluginFolder = await lfs.getPluginFolder();
+    const p: string = pluginFolder.nativePath;
+    tried.push(`plugin=${p}`);
+    roots.push({ uxpDir: joiner(p).up(p, 3), currentDir: p });
+  } catch (e) {
+    tried.push(`plugin=อ่านไม่ได้`);
+  }
+
+  try {
+    const dataFolder = await lfs.getDataFolder();
+    const p: string = dataFolder.nativePath;
+    tried.push(`data=${p}`);
+    // PluginData → com.prbenri... → External → 27 → PPRO → PluginsStorage → UXP
+    roots.push({ uxpDir: joiner(p).up(p, 6), currentDir: null });
+  } catch (e) {
+    tried.push(`data=อ่านไม่ได้`);
+  }
+
+  for (const { uxpDir, currentDir } of roots) {
+    const path = joiner(uxpDir);
+    const registryPath = path.join(uxpDir, "PluginsInfo", "v1", "premierepro.json");
+    for (const form of PATH_FORMS) {
+      try {
+        const raw = await fs.readFile(form.of(registryPath), { encoding: "utf-8" });
+        const registry = JSON.parse(typeof raw === "string" ? raw : String(raw));
+        if (!Array.isArray(registry?.plugins)) continue;
+        await logDiag([
+          `อ่านทะเบียนได้ด้วยรูปแบบ: ${form.name}`,
+          `ทะเบียน: ${registryPath}`,
+          ...tried,
+        ]);
+        return {
+          currentDir: currentDir ?? findInstalledDir(registry, path, uxpDir),
+          externalDir: path.join(uxpDir, "Plugins", "External"),
+          registryPath,
+          registry,
+          path,
+          fsPath: form.of,
+        };
+      } catch (e) {
+        // รูปนี้ไม่ได้ ลองรูปถัดไป
+      }
+    }
+  }
+
+  // ไม่เจอเลย — บันทึก path ที่ลองไว้ จะได้รู้ว่าของจริงอยู่ไหนโดยไม่ต้องเดาอีก
+  await logDiag(["หาทะเบียนไม่เจอ", ...tried]);
+  throw new Error(`หาทะเบียนไม่เจอ · ดู update-log.txt`);
 }
 
-async function readJson(fs: Fs, path: string): Promise<any> {
-  const raw = await fs.readFile(path, { encoding: "utf-8" });
-  return JSON.parse(typeof raw === "string" ? raw : String(raw));
+/** หาโฟลเดอร์ที่ลงไว้จากทะเบียน เผื่อ getPluginFolder ใช้ไม่ได้ */
+function findInstalledDir(
+  registry: any,
+  path: ReturnType<typeof joiner>,
+  uxpDir: string
+): string {
+  const entry = registry.plugins.find((p: any) => p?.pluginId === PLUGIN_ID);
+  const token = String(entry?.path ?? "");
+  const name = token.split("/").pop() ?? "";
+  return path.join(uxpDir, "Plugins", "External", name);
 }
 
 /** โหลดเป็นข้อความ สำหรับไฟล์ที่ต้องอ่านเนื้อในก่อนเขียนลงดิสก์ */
@@ -114,21 +208,17 @@ export async function selfUpdate(info: UpdateInfo): Promise<SelfUpdateResult> {
   }
 
   const fs = fsp();
-  const layout = await findLayout();
-  const { path } = layout;
 
-  // อ่านทะเบียนก่อนทำอะไร ถ้ารูปแบบไม่ใช่อย่างที่คิดก็ถอยตั้งแต่ยังไม่เขียนอะไร
-  let registry: any;
+  // หาทะเบียนให้เจอก่อนทำอะไร ถ้าหาไม่เจอก็ถอยตั้งแต่ยังไม่เขียนอะไร
+  let layout: Layout;
   try {
-    registry = await readJson(fs, layout.registryPath);
+    layout = await findLayout();
   } catch (e) {
-    return { ok: false, message: `อ่านทะเบียนปลั๊กอินไม่ได้ (${String(e)})` };
+    return { ok: false, message: `อ่านทะเบียนปลั๊กอินไม่ได้ · ${String(e)}` };
   }
-  const list = registry?.plugins;
-  if (!Array.isArray(list)) {
-    return { ok: false, message: "ทะเบียนปลั๊กอินรูปแบบไม่ตรงที่คาด ไม่กล้าแก้" };
-  }
-  const entry = list.find((p: any) => p?.pluginId === PLUGIN_ID);
+  const { path, fsPath, registry } = layout;
+
+  const entry = registry.plugins.find((p: any) => p?.pluginId === PLUGIN_ID);
   if (!entry) {
     return { ok: false, message: `ไม่เจอ ${PLUGIN_ID} ในทะเบียน` };
   }
@@ -172,18 +262,21 @@ export async function selfUpdate(info: UpdateInfo): Promise<SelfUpdateResult> {
   const newDir = path.join(layout.externalDir, newDirName);
 
   try {
-    await fs.mkdir(newDir, { recursive: true });
-    await fs.mkdir(path.join(newDir, "assets"), { recursive: true });
-    await fs.writeFile(path.join(newDir, "index.html"), files.html);
-    await fs.writeFile(path.join(newDir, "assets", "index.js"), files.js);
-    await fs.writeFile(path.join(newDir, "manifest.json"), files.manifest);
+    await fs.mkdir(fsPath(newDir), { recursive: true });
+    await fs.mkdir(fsPath(path.join(newDir, "assets")), { recursive: true });
+    await fs.writeFile(fsPath(path.join(newDir, "index.html")), files.html);
+    await fs.writeFile(fsPath(path.join(newDir, "assets", "index.js")), files.js);
+    await fs.writeFile(fsPath(path.join(newDir, "manifest.json")), files.manifest);
 
     // ไอคอนไม่ได้อยู่ใน release ก๊อปจากของเดิมมา เปลี่ยนไอคอนต้องลง .ccx
     const iconsSrc = path.join(layout.currentDir, "icons");
     const iconsDst = path.join(newDir, "icons");
-    await fs.mkdir(iconsDst, { recursive: true });
-    for (const name of await fs.readdir(iconsSrc)) {
-      await fs.copyFile(path.join(iconsSrc, name), path.join(iconsDst, name));
+    await fs.mkdir(fsPath(iconsDst), { recursive: true });
+    for (const name of await fs.readdir(fsPath(iconsSrc))) {
+      await fs.copyFile(
+        fsPath(path.join(iconsSrc, name)),
+        fsPath(path.join(iconsDst, name))
+      );
     }
   } catch (e) {
     // ทะเบียนยังไม่ถูกแตะ ของเดิมยังใช้ได้ปกติ
@@ -195,7 +288,7 @@ export async function selfUpdate(info: UpdateInfo): Promise<SelfUpdateResult> {
   try {
     entry.path = `$localPlugins/External/${newDirName}`;
     entry.versionString = info.latest;
-    await fs.writeFile(layout.registryPath, JSON.stringify(registry));
+    await fs.writeFile(fsPath(layout.registryPath), JSON.stringify(registry));
   } catch (e) {
     return {
       ok: false,
