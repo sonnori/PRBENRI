@@ -6,9 +6,10 @@ import { CloseIcon } from "./actions/icons";
 import { currentTheme, paletteFor } from "./theme";
 import {
   checkForUpdate,
+  downloadAndInstall,
   fetchUpdateStatus,
-  openInBrowser,
   currentVersion,
+  type InstallResult,
   type UpdateInfo,
 } from "./updateCheck";
 
@@ -53,6 +54,9 @@ export const App = () => {
   const [checkState, setCheckState] = useState<
     "idle" | "checking" | "current" | "failed"
   >("idle");
+  // ความคืบหน้าของการโหลด .ccx มาติดตั้ง
+  const [installing, setInstalling] = useState(false);
+  const [installed, setInstalled] = useState<InstallResult | null>(null);
 
   // ถาม GitHub ครั้งเดียวตอนเปิดแผง ล้มเหลวก็เงียบไป ไม่ขวางการใช้งาน
   useEffect(() => {
@@ -94,14 +98,25 @@ export const App = () => {
         <div
           className="update"
           style={{ backgroundColor: palette.surface, borderColor: palette.border }}
-          onClick={() => openInBrowser(update.downloadUrl ?? update.pageUrl)}
+          onClick={() => {
+            if (installing) return;
+            setInstalling(true);
+            setInstalled(null);
+            downloadAndInstall(update)
+              .then(setInstalled)
+              .finally(() => setInstalling(false));
+          }}
           title={update.pageUrl}
         >
           <span style={{ color: palette.ink }}>
             มีเวอร์ชันใหม่ {update.latest}
           </span>
-          <span style={{ color: palette.subtle }}>
-            ของคุณคือ {update.current} · กดเพื่อดาวน์โหลด
+          <span style={{ color: installed && !installed.ok ? "#e5a34d" : palette.subtle }}>
+            {installing
+              ? "กำลังโหลด…"
+              : installed
+                ? installed.message
+                : `ของคุณคือ ${update.current} · กดเพื่อโหลดและติดตั้ง`}
           </span>
         </div>
       )}

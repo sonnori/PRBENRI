@@ -73,13 +73,65 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
 }
 
 /**
- * เปิดลิงก์ในเบราว์เซอร์ — UXP ติดตั้ง .ccx เองไม่ได้ ต้องให้ผู้ใช้ดับเบิลคลิก
+ * เปิดลิงก์ในเบราว์เซอร์
  *
  * อาร์กิวเมนต์ที่สองคือข้อความที่ UXP เอาไปโชว์ในกล่องขอความยินยอม ไม่ใช่ตัวเลือก
  */
 export async function openInBrowser(url: string) {
   const { shell } = require("uxp") as typeof import("uxp");
   await shell.openExternal(url, "เปิดหน้าดาวน์โหลดเวอร์ชันใหม่ของ PRBENRI");
+}
+
+export type InstallResult = { ok: boolean; message: string };
+
+/**
+ * โหลด .ccx มาเองแล้วส่งต่อให้ตัวติดตั้งของ Adobe (UPIA)
+ *
+ * ปลั๊กอินติดตั้งตัวเองไม่ได้ โฟลเดอร์ปลั๊กอินเป็นของ UPIA ที่ดูแล PluginsInfo.json
+ * อยู่ เขียนทับตรงๆ แล้ว Premiere จะไม่โหลดให้ ทางที่ใกล้ที่สุดคือโหลดไฟล์มาวางไว้
+ * แล้วสั่งเปิด ให้ OS ส่งต่อให้ UPIA เอง ผู้ใช้จะเห็นกล่องติดตั้งของ Adobe เลย
+ * ข้ามทั้งเบราว์เซอร์และ Finder
+ *
+ * ถ้าโหลดเองไม่สำเร็จจะถอยไปเปิดเบราว์เซอร์ให้ เพื่อให้ยังอัปเดตได้ด้วยมือ
+ */
+export async function downloadAndInstall(
+  info: UpdateInfo
+): Promise<InstallResult> {
+  if (!info.downloadUrl) {
+    await openInBrowser(info.pageUrl);
+    return { ok: false, message: "release นี้ไม่มีไฟล์ .ccx แนบไว้ · เปิดหน้า release ให้แล้ว" };
+  }
+
+  try {
+    const res = await fetch(info.downloadUrl);
+    if (!res.ok) throw new Error(`GitHub ตอบ ${res.status}`);
+
+    const bytes = await res.arrayBuffer();
+    // ถ้า redirect พลาดแล้วได้หน้า HTML มาแทน ขนาดจะเล็กผิดปกติ
+    if (bytes.byteLength < 10000) {
+      throw new Error(`ได้มาแค่ ${bytes.byteLength} ไบต์`);
+    }
+
+    const { storage, shell } = require("uxp") as typeof import("uxp");
+    const folder = await storage.localFileSystem.getTemporaryFolder();
+    const file = await folder.createFile(`PRBENRI-${info.latest}.ccx`, {
+      overwrite: true,
+    });
+    await file.write(bytes, { format: storage.formats.binary });
+
+    await shell.openPath(file.nativePath, `ติดตั้ง PRBENRI ${info.latest}`);
+    return {
+      ok: true,
+      message: "โหลดเสร็จ · กล่องติดตั้งของ Adobe กำลังเปิด กด Install แล้วรีสตาร์ท Premiere",
+    };
+  } catch (e) {
+    console.log("โหลด .ccx เองไม่สำเร็จ:", e);
+    await openInBrowser(info.downloadUrl);
+    return {
+      ok: false,
+      message: `โหลดเองไม่สำเร็จ (${String(e)}) · เปิดเบราว์เซอร์ให้แทน`,
+    };
+  }
 }
 
 export { currentVersion };
