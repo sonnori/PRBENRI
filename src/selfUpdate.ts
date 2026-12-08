@@ -84,6 +84,13 @@ async function readJson(fs: Fs, path: string): Promise<any> {
   return JSON.parse(typeof raw === "string" ? raw : String(raw));
 }
 
+/** โหลดเป็นข้อความ สำหรับไฟล์ที่ต้องอ่านเนื้อในก่อนเขียนลงดิสก์ */
+async function downloadText(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`โหลด ${url} ไม่ได้ (${res.status})`);
+  return await res.text();
+}
+
 async function download(url: string, minBytes: number): Promise<ArrayBuffer> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`โหลด ${url} ไม่ได้ (${res.status})`);
@@ -127,16 +134,37 @@ export async function selfUpdate(info: UpdateInfo): Promise<SelfUpdateResult> {
   }
 
   // โหลดให้ครบทุกไฟล์ก่อน ถ้าขาดไฟล์ไหนจะได้ไม่ไปเขียนอะไรทิ้งไว้ครึ่งๆ
-  let files: { html: ArrayBuffer; js: ArrayBuffer; manifest: ArrayBuffer };
+  let files: { html: ArrayBuffer; js: ArrayBuffer; manifest: string };
   try {
     const [html, js, manifest] = await Promise.all([
       download(info.assets["index.html"], 100),
       download(info.assets["index.js"], 10000),
-      download(info.assets["manifest.json"], 100),
+      downloadText(info.assets["manifest.json"]),
     ]);
     files = { html, js, manifest };
   } catch (e) {
     return { ok: false, message: `โหลดไฟล์ไม่สำเร็จ (${String(e)})` };
+  }
+
+  // manifest ที่อยู่ใน .ccx ไม่เหมือนที่อยู่ใน dist/ — ตัวแพ็กแก้ id กับ host
+  // อีกชั้น ถ้าปล่อย release ด้วยไฟล์ผิดตัว id จะไม่ตรงกับทะเบียน แล้ว
+  // Premiere จะไม่โหลดปลั๊กอินให้เลย เช็คตรงนี้ก่อนแตะอะไรบนดิสก์
+  try {
+    const m = JSON.parse(files.manifest);
+    if (m?.id !== PLUGIN_ID) {
+      return {
+        ok: false,
+        message: `manifest ใน release ผิดตัว (id = ${m?.id}) · ไม่ติดตั้ง`,
+      };
+    }
+    if (String(m?.version ?? "") !== info.latest) {
+      return {
+        ok: false,
+        message: `manifest บอกเวอร์ชัน ${m?.version} แต่ release บอก ${info.latest} · ไม่ติดตั้ง`,
+      };
+    }
+  } catch (e) {
+    return { ok: false, message: `manifest ใน release อ่านไม่ออก (${String(e)})` };
   }
 
   // โฟลเดอร์ใหม่ชื่อเดียวกับที่ตัวติดตั้งของ Adobe จะตั้ง เผื่อวันหลังกลับไปลง .ccx

@@ -38,3 +38,4 @@ public/webview-ui/*
 .demos
 # TypeScript incremental build cache
 *.tsbuildinfo
+ccx/release/
