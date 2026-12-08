@@ -30,6 +30,8 @@ type Fs = {
   readdir(path: string): Promise<string[]>;
   copyFile(src: string, dest: string): Promise<number>;
   lstat(path: string): Promise<any>;
+  unlink(path: string): Promise<number>;
+  rmdir(path: string): Promise<number>;
 };
 
 const fsp = () => require("fs") as unknown as Fs;
@@ -270,6 +272,7 @@ export async function selfUpdate(info: UpdateInfo): Promise<SelfUpdateResult> {
   // โฟลเดอร์ใหม่ชื่อเดียวกับที่ตัวติดตั้งของ Adobe จะตั้ง เผื่อวันหลังกลับไปลง .ccx
   const newDirName = `${PLUGIN_ID}_${info.latest}`;
   const newDir = path.join(layout.externalDir, newDirName);
+  let previousDirName = "";
 
   try {
     await fs.mkdir(fsPath(newDir), { recursive: true });
@@ -296,6 +299,7 @@ export async function selfUpdate(info: UpdateInfo): Promise<SelfUpdateResult> {
   // ขั้นสุดท้าย ชี้ทะเบียนไปที่ของใหม่
   // path ในทะเบียนใช้โทเคน $localPlugins ต้องคงรูปแบบนั้นไว้
   try {
+    previousDirName = String(entry.path ?? "").split("/").pop() ?? "";
     entry.path = `$localPlugins/External/${newDirName}`;
     entry.versionString = info.latest;
     await fs.writeFile(fsPath(layout.registryPath), JSON.stringify(registry));
@@ -306,9 +310,62 @@ export async function selfUpdate(info: UpdateInfo): Promise<SelfUpdateResult> {
     };
   }
 
+  // เก็บกวาดหลังอัปสำเร็จแล้ว ถ้าลบไม่ได้ก็ไม่เป็นไร การอัปเดตจบไปแล้ว
+  const swept = await sweepOldVersions(fs, layout, previousDirName, newDirName);
+
   return {
     ok: true,
-    message: `ติดตั้ง ${info.latest} แล้ว · ปิดแล้วเปิด Premiere ใหม่`,
+    message: `ติดตั้ง ${info.latest} แล้ว · ปิดแล้วเปิด Premiere ใหม่${swept}`,
   };
+}
+
+/** ลบไฟล์ทั้งโฟลเดอร์ UXP ไม่มีคำสั่งลบแบบ recursive มาให้ */
+async function removeTree(fs: Fs, dir: string, layout: Layout): Promise<void> {
+  const { path, fsPath } = layout;
+  for (const name of await fs.readdir(fsPath(dir))) {
+    const child = path.join(dir, name);
+    try {
+      await fs.unlink(fsPath(child));
+    } catch (e) {
+      // ลบแบบไฟล์ไม่ได้ แปลว่าน่าจะเป็นโฟลเดอร์
+      await removeTree(fs, child, layout);
+    }
+  }
+  await fs.rmdir(fsPath(dir));
+}
+
+/**
+ * ลบโฟลเดอร์เวอร์ชันเก่า
+ *
+ * เก็บตัวก่อนหน้าไว้หนึ่งตัว เผื่อตัวใหม่โหลดไม่ขึ้นแล้วต้องชี้ทะเบียนกลับ
+ * แตะเฉพาะโฟลเดอร์ที่ขึ้นต้นด้วย id ของปลั๊กอินนี้ ของคนอื่นไม่ยุ่ง
+ */
+async function sweepOldVersions(
+  fs: Fs,
+  layout: Layout,
+  keepDirName: string,
+  newDirName: string
+): Promise<string> {
+  const { path, fsPath, externalDir } = layout;
+  // ไม่รู้ว่าตัวไหนคือตัวก่อนหน้า แปลว่าไม่มีทางถอย อย่าเพิ่งลบอะไร
+  if (!keepDirName) return "";
+  const removed: string[] = [];
+  try {
+    for (const name of await fs.readdir(fsPath(externalDir))) {
+      if (!name.startsWith(`${PLUGIN_ID}_`)) continue;
+      if (name === keepDirName || name === newDirName) continue;
+      try {
+        await removeTree(fs, path.join(externalDir, name), layout);
+        removed.push(name);
+      } catch (e) {
+        console.log("ลบไม่ได้:", name, e);
+      }
+    }
+  } catch (e) {
+    console.log("อ่านโฟลเดอร์ External ไม่ได้:", e);
+  }
+  if (!removed.length) return "";
+  await logDiag([`ลบเวอร์ชันเก่า ${removed.length} โฟลเดอร์`, ...removed]);
+  return ` · ลบของเก่า ${removed.length} เวอร์ชัน`;
 }
 
