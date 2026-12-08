@@ -53,6 +53,16 @@ async function logDiag(lines: string[]) {
   }
 }
 
+/**
+ * ตัดตัวคั่นท้าย path ทิ้ง
+ *
+ * nativePath ของ UXP ลงท้ายด้วยสแลชเสมอ ถ้าปล่อยไว้ split จะได้ช่องว่าง
+ * มาเป็นสมาชิกท้ายสุด แล้วการนับขึ้นข้างบนจะเพี้ยนไปหนึ่งชั้นทุกครั้ง
+ */
+function trimEnd(p: string): string {
+  return p.replace(/[\\/]+$/, "");
+}
+
 /** ต่อ path ด้วยตัวคั่นของระบบที่กำลังรันอยู่ ดูจาก path ที่ UXP ให้มา */
 function joiner(samplePath: string) {
   const sep = samplePath.includes("\\") ? "\\" : "/";
@@ -117,7 +127,7 @@ async function findLayout(): Promise<Layout> {
 
   try {
     const pluginFolder = await lfs.getPluginFolder();
-    const p: string = pluginFolder.nativePath;
+    const p: string = trimEnd(pluginFolder.nativePath);
     tried.push(`plugin=${p}`);
     roots.push({ uxpDir: joiner(p).up(p, 3), currentDir: p });
   } catch (e) {
@@ -126,7 +136,7 @@ async function findLayout(): Promise<Layout> {
 
   try {
     const dataFolder = await lfs.getDataFolder();
-    const p: string = dataFolder.nativePath;
+    const p: string = trimEnd(dataFolder.nativePath);
     tried.push(`data=${p}`);
     // PluginData → com.prbenri... → External → 27 → PPRO → PluginsStorage → UXP
     roots.push({ uxpDir: joiner(p).up(p, 6), currentDir: null });
