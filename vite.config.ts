@@ -37,6 +37,11 @@ export default defineConfig({
       output: {
         // format: "cjs",
         format: "iife", // Needed for Webview UI in Vue to prevent global overrides
+        // ชื่อไฟล์คงที่ ไม่ใส่ hash เพราะตัวอัปเดตในตัวต้องรู้ชื่อไฟล์ล่วงหน้า
+        // ว่าจะโหลดอะไรจาก release มาเขียนทับ — hash ทำให้เดาไม่ได้
+        entryFileNames: "assets/[name].js",
+        chunkFileNames: "assets/[name].js",
+        assetFileNames: "assets/[name].[ext]",
       },
     },
   },

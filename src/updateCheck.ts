@@ -9,6 +9,8 @@ export type UpdateInfo = {
   pageUrl: string;
   /** ลิงก์ไฟล์ .ccx ถ้าแนบไว้กับ release */
   downloadUrl: string | null;
+  /** ไฟล์ทั้งหมดที่แนบมากับ release: ชื่อไฟล์ → ลิงก์ดาวน์โหลด */
+  assets: Record<string, string>;
 };
 
 /** เทียบเวอร์ชันแบบ x.y.z ทีละส่วน ไม่เทียบเป็นสตริงเพราะ "0.0.9" > "0.0.10" */
@@ -47,16 +49,22 @@ export async function fetchUpdateStatus(): Promise<UpdateStatus> {
     if (!latest) return { kind: "failed" };
     if (!isNewer(latest, currentVersion)) return { kind: "current", latest };
 
-    const ccx = (data.assets ?? []).find((a: any) =>
-      String(a.name ?? "").endsWith(".ccx")
-    );
+    const assets: Record<string, string> = {};
+    for (const a of data.assets ?? []) {
+      if (a?.name && a?.browser_download_url) {
+        assets[String(a.name)] = String(a.browser_download_url);
+      }
+    }
+    const ccx = Object.keys(assets).find((n) => n.endsWith(".ccx"));
+
     return {
       kind: "update",
       info: {
         current: currentVersion,
         latest,
         pageUrl: data.html_url ?? `https://github.com/${REPO}/releases`,
-        downloadUrl: ccx?.browser_download_url ?? null,
+        downloadUrl: ccx ? assets[ccx] : null,
+        assets,
       },
     };
   } catch (e) {

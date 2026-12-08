@@ -12,6 +12,7 @@ import {
   type InstallResult,
   type UpdateInfo,
 } from "./updateCheck";
+import { selfUpdate } from "./selfUpdate";
 
 declare global {
   namespace JSX {
@@ -102,7 +103,11 @@ export const App = () => {
             if (installing) return;
             setInstalling(true);
             setInstalled(null);
-            downloadAndInstall(update)
+            selfUpdate(update)
+              .then((res) =>
+                // release เก่าที่แนบมาแค่ .ccx ยังอัปได้ผ่านตัวติดตั้งของ Adobe
+                res.needsManualInstall ? downloadAndInstall(update) : res
+              )
               .then(setInstalled)
               .finally(() => setInstalling(false));
           }}
