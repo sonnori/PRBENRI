@@ -48,6 +48,8 @@ export const App = () => {
   // แถวที่กำลังแก้อยู่ กันกดซ้ำระหว่างที่ Premiere ยังทำไม่เสร็จ
   const [fixing, setFixing] = useState<number | null>(null);
   const [outcomes, setOutcomes] = useState<Record<number, FixResult>>({});
+  // ปุ่มลงมือรวดเดียว แยกจาก fixing เพราะคุมทั้งลิสต์ ไม่ใช่แถวเดียว
+  const [bulking, setBulking] = useState(false);
   // จำไว้ว่าผลที่เห็นอยู่มาจาก action ไหน ปุ่มตรวจใหม่จะได้รันตัวเดิมซ้ำ
   const [lastAction, setLastAction] = useState<(typeof actions)[number] | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -202,7 +204,7 @@ export const App = () => {
         </div>
       )}
 
-      {result && (result.findings || result.unsilence) && lastAction && (
+      {result && (result.findings || result.unsilence || result.bulk) && lastAction && (
         <div className="toolbar">
           <div
             className="tool"
@@ -213,6 +215,32 @@ export const App = () => {
           >
             {running !== null ? "กำลังตรวจ…" : "ตรวจใหม่"}
           </div>
+
+          {result.bulk && (
+            <div
+              className="tool"
+              style={{ backgroundColor: palette.surface, borderColor: palette.border, color: palette.ink }}
+              onClick={() => {
+                if (running !== null || bulking || fixing !== null) return;
+                setBulking(true);
+                // ลิสต์ที่ค้างอยู่เป็นภาพก่อนลงมือ ใช้ต่อไม่ได้ ตรวจใหม่ทันที
+                result
+                  .bulk!.run()
+                  .then((r) => {
+                    setResult((prev) =>
+                      prev ? { ...prev, message: r.message, findings: undefined, bulk: undefined } : prev
+                    );
+                    return runAction(lastAction);
+                  })
+                  .catch((e) => {
+                    setResult((prev) => (prev ? { ...prev, ok: false, message: String(e) } : prev));
+                  })
+                  .finally(() => setBulking(false));
+              }}
+            >
+              {bulking ? "กำลังรวม…" : result.bulk.label}
+            </div>
+          )}
 
           {result.unsilence && (
             <div
