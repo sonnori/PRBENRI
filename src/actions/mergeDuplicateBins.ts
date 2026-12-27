@@ -116,7 +116,21 @@ function dirOf(p: string): string {
   return i > 0 ? n.slice(0, i) : "";
 }
 
+/**
+ * คืน FolderItem ถ้า item นี้เป็น bin ไม่ใช่ก็คืน null
+ *
+ * ถาม item ว่าตัวเองเป็นอะไรก่อน แล้วค่อย cast — ไม่ใช่ cast ไปเรื่อยแล้วดัก
+ * ความล้มเหลว โปรเจกต์จริงมีคลิปหลักพัน การเดินต้นไม้หนึ่งรอบจึงกลายเป็น
+ * การ cast ที่รู้อยู่แล้วว่าจะพังนับพันครั้ง (enum ProjectItemType เพิ่งมีใน
+ * typings 27 ของเก่าไม่มีให้ใช้)
+ *
+ * ยังเหลือทางเดิมไว้เผื่อ runtime ไม่คืน type มา
+ */
 function asFolder(item: AnyItem): AnyItem | null {
+  const types = (premierepro as AnyItem).Constants?.ProjectItemType;
+  if (types && typeof item.type === "number") {
+    if (item.type !== types.BIN && item.type !== types.ROOT) return null;
+  }
   let f: AnyItem = null;
   try {
     f = premierepro.FolderItem.cast(item);
