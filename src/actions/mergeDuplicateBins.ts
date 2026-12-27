@@ -1,5 +1,6 @@
 import { premierepro } from "../globals";
 import { MergeBinsIcon } from "./icons";
+import { writeLog } from "./lib/log";
 import type { PluginAction, ActionResult, Finding, FixResult } from "./types";
 
 type AnyItem = any;
@@ -345,6 +346,29 @@ function describe(plan: Plan, n: Node): Finding {
   };
 }
 
+/** แผนทั้งฉบับในรูปข้อความ พร้อม path เต็มที่แผงแสดงไม่ไหว */
+function planLines(plan: Plan, junkBins: number): string[] {
+  const lines: string[] = [
+    `bin ทั้งหมด ${plan.all.length} · มีแท็ก Watchtower ${plan.taggedCount}`,
+    `bin แปลกปลอม ${junkBins} อัน รวม ${plan.junkRoots.length} กอง`,
+    `ย้ายได้ ${plan.moves.length} คลิป · ไม่รู้ปลายทาง ${plan.stuck.length} คลิป`,
+  ];
+  for (const n of plan.junkRoots) {
+    const ids = new Set(subtree(n).map((x) => x.id));
+    lines.push("", `=== ${n.name} ===`);
+    for (const b of subtree(n)) {
+      lines.push(`${"  ".repeat(b.depth - n.depth)}[bin] ${b.name} · คลิป ${b.clipCount}`);
+    }
+    for (const m of plan.moves.filter((x) => ids.has(x.from.id))) {
+      lines.push(`  ย้าย: ${m.clipName}`, `        ${m.from.name} -> ${m.to.name}`, `        ปลายทางผูกกับ ${m.to.tag!.path}`);
+    }
+    for (const st of plan.stuck.filter((x) => ids.has(x.from.id))) {
+      lines.push(`  ค้าง: ${st.clipName} (ใน ${st.from.name}) — ${st.why}`);
+    }
+  }
+  return lines;
+}
+
 async function run(): Promise<ActionResult> {
   const project = await premierepro.Project.getActiveProject();
   if (!project) return { ok: false, message: "ไม่มีโปรเจกต์เปิดอยู่" };
@@ -379,12 +403,22 @@ async function run(): Promise<ActionResult> {
   const findings = plan.junkRoots.map((n) => describe(plan, n));
   const junkBins = plan.junkRoots.reduce((sum, n) => sum + subtree(n).length, 0);
 
+  // แผงกว้างไม่พอให้อ่าน path เต็มๆ และลิสต์ยาวเกินกว่าจะไล่ดูบนจอ
+  // เขียนแผนทั้งฉบับลงไฟล์ไว้ตรวจก่อนลงมือ ไม่สำเร็จก็ไม่เป็นไร
+  let where = "";
+  try {
+    where = await writeLog("merge-bins-plan.txt", planLines(plan, junkBins));
+  } catch {
+    /* ลิสต์ในแผงยังใช้ได้ ไม่ต้องล้มทั้ง action */
+  }
+
   return {
     ok: true,
     message:
       `bin แปลกปลอม ${junkBins} อัน (${plan.junkRoots.length} กอง) · ` +
       `ย้ายได้ ${plan.moves.length} คลิป` +
-      (plan.stuck.length ? ` · ไม่รู้ปลายทาง ${plan.stuck.length} คลิป` : ""),
+      (plan.stuck.length ? ` · ไม่รู้ปลายทาง ${plan.stuck.length} คลิป` : "") +
+      (where ? `\nแผนทั้งฉบับอยู่ที่ ${where}` : ""),
     findings,
     bulk: plan.moves.length || plan.junkRoots.length
       ? { label: `รวมทั้งหมด (${plan.junkRoots.length})`, run: () => apply(null) }
