@@ -364,6 +364,40 @@ async function apply(onlyRootId: string | null): Promise<FixResult> {
   };
 }
 
+/**
+ * ลบทั้งกองพร้อมของข้างใน
+ *
+ * สำหรับกองที่หาปลายทางไม่ได้เลย — ของข้างในไม่มีไฟล์บนดิสก์ (Black Video,
+ * sequence) จะเอาไปวางตรงไหนก็เป็นการเดา เครื่องมือตัดสินให้ไม่ได้
+ * แต่ผู้ใช้ตัดสินได้ ปุ่มนี้จึงมีไว้ให้กดเอง ไม่มีทางถูกเรียกอัตโนมัติ
+ */
+async function wipePile(rootId: string): Promise<FixResult> {
+  const project = await premierepro.Project.getActiveProject();
+  if (!project) return { ok: false, message: "ไม่มีโปรเจกต์เปิดอยู่" };
+
+  const plan = await buildPlan(project);
+  const n = plan.all.find((x) => x.id === rootId);
+  if (!n) return { ok: false, message: "หา bin นี้ไม่เจอแล้ว กดตรวจใหม่" };
+  // กันไว้อีกชั้น เผื่อ id ไปตรงกับของที่ไม่ควรแตะหลังโครงสร้างเปลี่ยน
+  if (n.tag) return { ok: false, message: "bin นี้ Watchtower ผูกไว้ ไม่ลบให้" };
+  if (protectedPile(n)) return { ok: false, message: "bin นี้ Premiere ดูแลเอง ไม่ลบให้" };
+  if (!n.parent) return { ok: false, message: "ลบรากของโปรเจกต์ไม่ได้" };
+
+  const inside = subtree(n);
+  const clips = inside.reduce((sum, b) => sum + b.clipCount, 0);
+
+  project.lockedAccess(() => {
+    project.executeTransaction((compound: AnyItem) => {
+      compound.addAction(n.parent!.folder.createRemoveItemAction(n.item));
+    }, "Delete stray bin");
+  });
+
+  return {
+    ok: true,
+    message: `ลบ ${inside.length} bin พร้อมของข้างใน ${clips} ชิ้น · Cmd+Z เพื่อย้อน`,
+  };
+}
+
 function describe(plan: Plan, n: Node): Finding {
   const ids = new Set(subtree(n).map((x) => x.id));
   const mine = plan.moves.filter((m) => ids.has(m.from.id));
@@ -389,7 +423,12 @@ function describe(plan: Plan, n: Node): Finding {
     detail: lines.join("\n") || "ว่างเปล่า — ลบได้เลย",
     // UXP เลือก item ในหน้าต่าง Project ให้ไม่ได้ กดแล้วได้แค่ทำเครื่องหมายว่าดูแล้ว
     reveal: async () => {},
-    fix: mine.length || !theirs.length ? () => apply(n.id) : undefined,
+    // มีของย้ายได้ = ยุบตามปกติ ไม่มีเลย = เหลือทางเดียวคือลบทั้งกอง
+    fix: mine.length ? () => apply(n.id) : () => wipePile(n.id),
+    fixLabel: mine.length ? undefined : "ลบ",
+    fixHint: mine.length
+      ? undefined
+      : `ลบ ${binCount} bin นี้พร้อมของข้างในทั้งหมด ย้อนด้วย Cmd+Z`,
   };
 }
 
@@ -471,7 +510,8 @@ async function run(): Promise<ActionResult> {
       (plan.stuck.length ? ` · ไม่รู้ปลายทาง ${plan.stuck.length} คลิป` : "") +
       (where ? `\nแผนทั้งฉบับอยู่ที่ ${where}` : ""),
     findings,
-    bulk: plan.moves.length || plan.junkRoots.length
+    // ไม่มีอะไรให้ย้าย = ไม่มีปุ่มรวม เหลือแต่ปุ่มลบรายกองที่ต้องกดเอง
+    bulk: plan.moves.length
       ? { label: `รวมทั้งหมด (${plan.junkRoots.length})`, run: () => apply(null) }
       : undefined,
   };

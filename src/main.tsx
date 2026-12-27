@@ -307,7 +307,7 @@ export const App = () => {
                 {finding.fix && !outcomes[i] && (
                   <div
                     className="finding-fix"
-                    title="ทำตามบรรทัด แก้: ที่เขียนไว้ทันที ย้อนกลับด้วย Cmd+Z"
+                    title={finding.fixHint ?? "ทำตามบรรทัด แก้: ที่เขียนไว้ทันที ย้อนกลับด้วย Cmd+Z"}
                     style={{ color: palette.subtle }}
                     onClick={() => {
                       if (fixing !== null) return;
@@ -322,7 +322,7 @@ export const App = () => {
                         .catch((e) => done({ ok: false, message: String(e) }));
                     }}
                   >
-                    {fixing === i ? "…" : "แก้"}
+                    {fixing === i ? "…" : finding.fixLabel ?? "แก้"}
                   </div>
                 )}
 

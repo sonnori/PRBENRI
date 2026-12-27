@@ -26,6 +26,10 @@ export type Finding = {
    * ตัวแก้ต้องทำในหนึ่ง transaction เสมอ ผู้ใช้จะได้ Cmd+Z กลับได้ครั้งเดียวจบ
    */
   fix?: () => Promise<FixResult>;
+  /** ป้ายบนปุ่มแก้ ไม่ใส่ = "แก้" ใส่เมื่อสิ่งที่จะเกิดไม่ใช่การแก้ธรรมดา */
+  fixLabel?: string;
+  /** ข้อความเมื่อเอาเมาส์ชี้ปุ่มแก้ ควรบอกให้ชัดว่ากดแล้วเกิดอะไร */
+  fixHint?: string;
 };
 
 export type FixResult = { ok: boolean; message: string };
