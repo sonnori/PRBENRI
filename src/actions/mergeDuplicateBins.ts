@@ -59,8 +59,15 @@ type Node = {
   tag: Tag | null;
 };
 
-type Move = { clip: AnyItem; clipName: string; from: Node; to: Node };
-type Stuck = { clipName: string; from: Node; why: string };
+type Move = {
+  clip: AnyItem;
+  clipName: string;
+  from: Node;
+  to: Node;
+  /** จริงถ้าปลายทางมาจากพี่น้องในกองเดียวกัน ไม่ได้มาจากไฟล์ของตัวเอง */
+  follow?: boolean;
+};
+type Stuck = { clip: AnyItem; clipName: string; from: Node; why: string };
 
 type Plan = {
   all: Node[];
@@ -117,6 +124,16 @@ function asFolder(item: AnyItem): AnyItem | null {
     return null;
   }
   return f && typeof f.getItems === "function" ? f : null;
+}
+
+/** ของที่ไม่มีไฟล์ต้นทางคืออะไร ใช้เขียนรายงานให้คนอ่านรู้เรื่อง */
+async function whyNoFile(clip: AnyItem): Promise<string> {
+  try {
+    if (await premierepro.ClipProjectItem.cast(clip).isSequence()) return "เป็น sequence";
+  } catch {
+    /* ถามไม่ได้ก็ตอบกลางๆ */
+  }
+  return "ไม่มีไฟล์ต้นทาง";
 }
 
 async function readMeta(item: AnyItem): Promise<string> {
@@ -201,14 +218,19 @@ async function buildPlan(project: AnyItem): Promise<Plan> {
         media = "";
       }
       if (!media) {
-        stuck.push({ clipName, from: n, why: "ไม่มีไฟล์ต้นทาง" });
+        stuck.push({ clip, clipName, from: n, why: await whyNoFile(clip) });
         continue;
       }
       const dir = dirOf(media);
       // ตรงตัวก่อน แล้วค่อยลองไม่สนตัวพิมพ์ เพราะ APFS ปกติไม่สนอยู่แล้ว
       const to = byPath.get(dir) ?? byLower.get(dir.toLowerCase());
       if (!to) {
-        stuck.push({ clipName, from: n, why: `ไม่มี bin ที่ผูกกับ ${dir}` });
+        stuck.push({
+          clip,
+          clipName,
+          from: n,
+          why: dir ? `ไม่มี bin ที่ผูกกับ ${dir}` : `path แปลก: ${media}`,
+        });
         continue;
       }
       if (to.id === n.id) continue;
@@ -221,7 +243,32 @@ async function buildPlan(project: AnyItem): Promise<Plan> {
     (n) => !n.tag && !protectedPile(n) && (!!n.parent?.isRoot || !!n.parent?.tag)
   );
 
-  return { all, root, taggedCount, junkRoots, moves, stuck };
+  /**
+   * ของที่ไม่มีไฟล์ของตัวเอง (sequence, title, สีพื้น) ให้ตามพี่น้องในกองไป
+   *
+   * มันบอกปลายทางตัวเองไม่ได้ แต่กองที่มันอยู่บอกได้ ถ้าคลิปอื่นในกองเดียวกัน
+   * ชี้ไปที่เดียวกันหมด ก็ชัดว่ากองนี้ควรไปรวมที่นั่น ไม่งั้นต่อให้ย้ายคลิป
+   * ออกหมดแล้ว bin เปล่าก็ยังค้างอยู่เพราะของพวกนี้ค้างอยู่ข้างใน
+   *
+   * กองที่ปลายทางแตกเป็นหลายที่ หรือไม่มีปลายทางเลย ไม่เดา ปล่อยไว้อย่างนั้น
+   */
+  const stillStuck: Stuck[] = [];
+  for (const r of junkRoots) {
+    const ids = new Set(subtree(r).map((x) => x.id));
+    const mine = moves.filter((m) => ids.has(m.from.id));
+    const theirs = stuck.filter((x) => ids.has(x.from.id));
+    const dests = new Set(mine.map((m) => m.to.id));
+    if (dests.size !== 1) {
+      stillStuck.push(...theirs);
+      continue;
+    }
+    const to = mine[0].to;
+    for (const st of theirs) {
+      moves.push({ clip: st.clip, clipName: st.clipName, from: st.from, to, follow: true });
+    }
+  }
+
+  return { all, root, taggedCount, junkRoots, moves, stuck: stillStuck };
 }
 
 /** จริงถ้าตัวมันเองหรือบรรพบุรุษของมันเป็น bin ที่ Premiere ดูแลเอง */
@@ -324,7 +371,7 @@ function describe(plan: Plan, n: Node): Finding {
 
   const lines: string[] = [];
   for (const m of mine.slice(0, DETAIL_LINES)) {
-    lines.push(`${m.clipName} → ${m.to.name}`);
+    lines.push(`${m.clipName} ${m.follow ? "⇢" : "→"} ${m.to.name}`);
   }
   if (mine.length > DETAIL_LINES) lines.push(`… อีก ${mine.length - DETAIL_LINES} คลิป`);
   for (const s of theirs.slice(0, DETAIL_LINES)) {
@@ -360,7 +407,11 @@ function planLines(plan: Plan, junkBins: number): string[] {
       lines.push(`${"  ".repeat(b.depth - n.depth)}[bin] ${b.name} · คลิป ${b.clipCount}`);
     }
     for (const m of plan.moves.filter((x) => ids.has(x.from.id))) {
-      lines.push(`  ย้าย: ${m.clipName}`, `        ${m.from.name} -> ${m.to.name}`, `        ปลายทางผูกกับ ${m.to.tag!.path}`);
+      lines.push(
+        `  ${m.follow ? "ตามไป" : "ย้าย"}: ${m.clipName}`,
+        `        ${m.from.name} -> ${m.to.name}`,
+        `        ปลายทางผูกกับ ${m.to.tag!.path}`
+      );
     }
     for (const st of plan.stuck.filter((x) => ids.has(x.from.id))) {
       lines.push(`  ค้าง: ${st.clipName} (ใน ${st.from.name}) — ${st.why}`);
