@@ -28,6 +28,19 @@ const MAX_DEPTH = 32;
 /** จำนวนบรรทัดรายละเอียดต่อหนึ่งรายการ เกินนี้ย่อว่าเหลืออีกเท่าไร */
 const DETAIL_LINES = 6;
 
+/**
+ * bin ที่ Premiere ดูแลเอง ไม่ใช่ซากจากการ import — ไม่แตะทั้งกอง
+ *
+ * ปกติพวกนี้รอดอยู่แล้วเพราะไฟล์ข้างในไม่ได้อยู่ใต้โฟลเดอร์ที่ Watchtower ดู
+ * จับคู่ปลายทางไม่ติดก็ไม่ถูกย้ายและไม่ถูกลบ แต่ถ้าบังเอิญจับติดขึ้นมา
+ * Recovered Clips คือที่ที่ Premiere เอาของที่กู้มาหลังแครชมากอง
+ * การยุบมันทิ้งเงียบๆ เท่ากับลบป้ายเตือนที่ผู้ใช้ยังไม่ได้อ่าน
+ *
+ * เทียบด้วยชื่อทั้งที่ที่อื่นในไฟล์นี้ห้ามไว้ เพราะตรงนี้ใช้เพื่อ "ไม่ทำ"
+ * ชื่อซ้ำแล้วข้ามเกินไปหนึ่งกองไม่เสียหาย ชื่อซ้ำแล้วย้ายผิดที่สิเสียหาย
+ */
+const PROTECTED = ["Motion Graphics Template Media", "Recovered Clips"];
+
 type Tag = { path: string };
 
 type Node = {
@@ -177,7 +190,7 @@ async function buildPlan(project: AnyItem): Promise<Plan> {
   const moves: Move[] = [];
   const stuck: Stuck[] = [];
   for (const n of all) {
-    if (n.tag) continue;
+    if (n.tag || protectedPile(n)) continue;
     for (const clip of n.clips) {
       const clipName = clip.name;
       let media = "";
@@ -203,14 +216,24 @@ async function buildPlan(project: AnyItem): Promise<Plan> {
   }
 
   // ต้นตอของแต่ละกอง — bin ไม่มีแท็กที่พ่อแม่เป็นรากหรือเป็นของ Watchtower
-  const junkRoots = all.filter((n) => !n.tag && (!!n.parent?.isRoot || !!n.parent?.tag));
+  const junkRoots = all.filter(
+    (n) => !n.tag && !protectedPile(n) && (!!n.parent?.isRoot || !!n.parent?.tag)
+  );
 
   return { all, root, taggedCount, junkRoots, moves, stuck };
 }
 
+/** จริงถ้าตัวมันเองหรือบรรพบุรุษของมันเป็น bin ที่ Premiere ดูแลเอง */
+function protectedPile(n: Node | null): boolean {
+  for (let p = n; p && !p.isRoot; p = p.parent) {
+    if (PROTECTED.indexOf(p.name) >= 0) return true;
+  }
+  return false;
+}
+
 /** bin ที่ลบได้ = ไม่มีแท็ก ไม่มีคลิปเหลือ และลูกทุกตัวลบได้หมด */
 function deletable(n: Node): boolean {
-  if (n.isRoot || n.tag) return false;
+  if (n.isRoot || n.tag || protectedPile(n)) return false;
   if (n.clipCount > 0) return false;
   return n.bins.every(deletable);
 }
